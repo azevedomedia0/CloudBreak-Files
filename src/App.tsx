@@ -158,7 +158,13 @@ export default function App() {
     return () => window.removeEventListener(USER_NOTICE_EVENT, onNotice);
   }, [showToast]);
 
-  const { isVaultUnlocked, handleToggleVaultLock } = useVault(appPreferences, showToast);
+  const {
+    isVaultUnlocked,
+    handleToggleVaultLock,
+    vaultActions,
+    pendingRecoveryKey,
+    dismissRecoveryKey,
+  } = useVault(appPreferences, showToast);
   const {
     sharedLibraries, setSharedLibraries, swarmStatus,
     refreshSwarm, copyLibraryInvite, handleCreateLibrary, handleJoinIncomingLibrary,
@@ -1052,6 +1058,9 @@ export default function App() {
         setIsVaultSecurityOpen={setIsVaultSecurityOpen}
         isVaultUnlocked={isVaultUnlocked}
         handleToggleVaultLock={handleToggleVaultLock}
+        vaultActions={vaultActions}
+        pendingRecoveryKey={pendingRecoveryKey}
+        onDismissRecoveryKey={dismissRecoveryKey}
         isProfileSettingsOpen={isProfileSettingsOpen}
         setIsProfileSettingsOpen={setIsProfileSettingsOpen}
         userProfile={userProfile}

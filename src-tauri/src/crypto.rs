@@ -59,6 +59,8 @@ pub enum CryptoError {
     InvalidKey,
     #[error("Invalid stream ciphertext")]
     InvalidStream,
+    #[error("That is not a valid recovery key. Check it for typos.")]
+    InvalidRecoveryKey,
     #[error("I/O error: {0}")]
     Io(String),
 }
@@ -99,7 +101,7 @@ impl PassphraseVerifier {
 
 macro_rules! hex_array_module {
     ($name:ident, $len:expr) => {
-        mod $name {
+        pub(crate) mod $name {
             use serde::{Deserialize, Deserializer, Serializer};
 
             pub fn serialize<S: Serializer>(bytes: &[u8; $len], s: S) -> Result<S::Ok, S::Error> {
@@ -116,6 +118,7 @@ macro_rules! hex_array_module {
         }
     };
 }
+hex_array_module!(hex_array_12, 12);
 hex_array_module!(hex_array_16, 16);
 hex_array_module!(hex_array_32, 32);
 
@@ -148,7 +151,7 @@ pub fn derive_key(passphrase: &str, salt: &[u8]) -> [u8; KEY_LEN] {
     derive_key_with(passphrase, salt, PBKDF2_ITERATIONS)
 }
 
-fn derive_key_with(passphrase: &str, salt: &[u8], iterations: u32) -> [u8; KEY_LEN] {
+pub(crate) fn derive_key_with(passphrase: &str, salt: &[u8], iterations: u32) -> [u8; KEY_LEN] {
     let mut key = [0u8; KEY_LEN];
     pbkdf2::<Hmac<Sha256>>(passphrase.as_bytes(), salt, iterations, &mut key)
         .expect("PBKDF2 key derivation failed");

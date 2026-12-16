@@ -8,6 +8,8 @@ import {
 } from '@/src/icons';
 import { isTauri } from '@tauri-apps/api/core';
 import { CloudAccount } from '../types';
+import type { VaultActions } from '../hooks/useVault';
+import { VaultRecoverySection } from './vault/VaultRecovery';
 import {
   APP_THEMES,
   AppPreferences,
@@ -67,6 +69,7 @@ interface ProfileSettingsModalProps {
   accounts: CloudAccount[];
   isVaultUnlocked: boolean;
   onToggleVaultLock: (unlocked: boolean, passphrase?: string) => void | Promise<void>;
+  vaultActions: VaultActions;
   onShowToast?: (msg: string) => void;
   peerId?: string | null;
   swarmListening?: boolean;
@@ -159,6 +162,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
   accounts,
   isVaultUnlocked,
   onToggleVaultLock,
+  vaultActions,
   onShowToast,
   peerId = null,
   swarmListening = false,
@@ -579,6 +583,8 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                 </div>
               )}
 
+              <VaultRecoverySection isVaultUnlocked={isVaultUnlocked} actions={vaultActions} />
+
               <PrefRow title="Auto-lock timeout" description="Lock the vault after this much idle time">
                 <select
                   value={prefs.autoLockMinutes}
@@ -631,7 +637,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
               <div className="p-3 rounded-xl bg-black/40 border border-white/5 text-[11px] text-neutral-400 flex gap-2">
                 <Cpu className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" />
                 <span>
-                  Passphrase verifier uses PBKDF2 (600k iterations). In the desktop app it is stored in vault.json under app data; in the browser it resets on reload.
+                  Your passphrase unlocks a random vault key using PBKDF2 (600k iterations). The wrapped key is stored in vault.json under app data in the desktop app, or in browser storage in the browser. Save your recovery key: it restores access if that data is lost.
                 </span>
               </div>
             </div>

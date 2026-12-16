@@ -38,7 +38,7 @@ Manage local folders, network volumes, multiple cloud accounts, a client-side en
 ### Encrypted vault
 - AES-256-GCM encryption with PBKDF2 (600,000 iterations) and a constant-time passphrase verifier
 - Session key held in Rust, not JavaScript
-- Passphrase check persisted as `vault.json` (desktop app data) or browser localStorage — corrupt entries are never silently replaced
+- Vault key wrapped by the passphrase and persisted as `vault.json` (desktop app data) or browser localStorage — corrupt entries are never silently replaced. A recovery key and a change-passphrase flow keep encrypted files reachable
 - Encrypt uploads and library items when the vault is unlocked
 - Desktop local files can use path-based streaming encrypt (no small IPC size cap)
 - Rust and Web Crypto share the same ciphertext format (interop tests included)

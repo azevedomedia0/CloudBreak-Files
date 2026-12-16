@@ -8,6 +8,7 @@
 
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { rustBridge } from './services/rustBridge';
+import { decodeRecoveryKey, toHex } from './services/vaultKeyring';
 import { dataUrlToBytes, localFs } from './services/localFsBridge';
 import { discardTempOutput, trimAndTranscode } from './services/mediaBridge';
 import { importLocalFolderAtPath } from './utils/importLocalFolder';
@@ -74,19 +75,23 @@ function loadMediaDuration(kind: 'video' | 'audio', src: string): Promise<number
 async function run(fx: Fixtures) {
   // ---- vault: unlock, vault.json on disk, wrong passphrase
   const pass1 = 'selftest passphrase one';
+  let recoveryKey = '';
   await check('vault starts locked', async () => {
     expect(!(await rustBridge.isVaultUnlocked()), 'vault was already unlocked');
     expect((await appFile('vault.json')) === null, 'vault.json existed before the first unlock');
   });
   await check('first unlock succeeds and writes vault.json', async () => {
-    await rustBridge.unlockVault(pass1);
+    const outcome = await rustBridge.unlockVault(pass1);
+    expect(outcome.created && !!outcome.recoveryKey?.startsWith('CBRK1-'), 'first unlock did not return a recovery key');
+    recoveryKey = outcome.recoveryKey ?? '';
     expect(await rustBridge.isVaultUnlocked(), 'not unlocked after unlockVault');
     const raw = await appFile('vault.json');
     expect(raw, 'vault.json was not written');
     const json = JSON.parse(raw);
-    expect(typeof json.salt === 'string' && typeof json.hash === 'string' && json.iterations > 0, 'unexpected vault.json shape');
+    expect(json.version === 2 && typeof json.wrappedKey?.ciphertext === 'string' && json.kdf?.iterations > 0, 'unexpected vault.json shape');
     expect(!raw.includes(pass1), 'vault.json contains the passphrase');
-    return `iterations ${json.iterations}`;
+    expect(!raw.toLowerCase().includes(toHex(await decodeRecoveryKey(recoveryKey))), 'vault.json contains the vault key');
+    return `iterations ${json.kdf.iterations}`;
   });
   await check('lock, wrong passphrase rejected, right passphrase accepted', async () => {
     await rustBridge.lockVault();
@@ -101,6 +106,21 @@ async function run(fx: Fixtures) {
     expect(enc && enc.ciphertext, 'no ciphertext');
     const back = await rustBridge.decryptWithSession(enc);
     expect(decode(back) === 'secret bytes 123', 'decrypted bytes differ');
+  });
+  await check('change passphrase and recover vault keep encrypted files readable', async () => {
+    const pass2 = 'selftest passphrase two';
+    const enc = await rustBridge.encryptWithSession(new TextEncoder().encode('survives changes'));
+    await rustBridge.changeVaultPassphrase(pass1, pass2);
+    await rustBridge.lockVault();
+    await rejects(() => rustBridge.unlockVault(pass1));
+    await rustBridge.unlockVault(pass2);
+    expect(decode(await rustBridge.decryptWithSession(enc)) === 'survives changes', 'file unreadable after passphrase change');
+    expect((await rustBridge.getRecoveryKey(pass2)) === recoveryKey, 'recovery key changed with the passphrase');
+    await rustBridge.lockVault();
+    await rustBridge.recoverVault(recoveryKey, pass1);
+    expect(await rustBridge.isVaultUnlocked(), 'recoverVault did not unlock');
+    expect(decode(await rustBridge.decryptWithSession(enc)) === 'survives changes', 'file unreadable after recovery');
+    await rejects(() => rustBridge.recoverVault('CBRK1-AAAAA-AAAAA-AAAAA', pass1));
   });
 
   // ---- local folder: allow, scan, import

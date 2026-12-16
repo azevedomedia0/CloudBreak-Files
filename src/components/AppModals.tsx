@@ -3,6 +3,8 @@ import { CloudAccount, CloudProviderId, FileItem, FolderItem, RemovableDevice, S
 import { QuickLookModal } from './QuickLookModal';
 import { PhotoNav } from './PhotoNavArrows';
 import type { UserProfile } from './ProfileSettingsModal';
+import { RecoveryKeyDialog } from './vault/VaultRecovery';
+import type { VaultActions } from '../hooks/useVault';
 import type { AppPreferences } from '../utils/appPreferences';
 import type { MountedCloudResult } from './AddAccountModal';
 import type { CloudSyncPayload } from './CloudProviderIntegrationModal';
@@ -58,6 +60,9 @@ export interface AppModalsProps {
   setIsVaultSecurityOpen: (open: boolean) => void;
   isVaultUnlocked: boolean;
   handleToggleVaultLock: (unlocked: boolean, passphrase?: string) => Promise<void>;
+  vaultActions: VaultActions;
+  pendingRecoveryKey: string | null;
+  onDismissRecoveryKey: () => void;
   isProfileSettingsOpen: boolean;
   setIsProfileSettingsOpen: (open: boolean) => void;
   userProfile: UserProfile;
@@ -134,6 +139,9 @@ export const AppModals: React.FC<AppModalsProps> = ({
   setIsVaultSecurityOpen,
   isVaultUnlocked,
   handleToggleVaultLock,
+  vaultActions,
+  pendingRecoveryKey,
+  onDismissRecoveryKey,
   isProfileSettingsOpen,
   setIsProfileSettingsOpen,
   userProfile,
@@ -264,6 +272,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
       onClose={() => setIsVaultSecurityOpen(false)}
       isVaultUnlocked={isVaultUnlocked}
       onToggleVaultLock={handleToggleVaultLock}
+      vaultActions={vaultActions}
     />
   </LazyModal>
 
@@ -281,6 +290,7 @@ export const AppModals: React.FC<AppModalsProps> = ({
       accounts={accounts}
       isVaultUnlocked={isVaultUnlocked}
       onToggleVaultLock={handleToggleVaultLock}
+      vaultActions={vaultActions}
       onShowToast={showToast}
       peerId={peerId}
       swarmListening={swarmListening}
@@ -366,5 +376,9 @@ export const AppModals: React.FC<AppModalsProps> = ({
       onAddServer={handleAddNetworkServer}
     />
   </LazyModal>
+
+  {pendingRecoveryKey && (
+    <RecoveryKeyDialog recoveryKey={pendingRecoveryKey} isNewVault onClose={onDismissRecoveryKey} />
+  )}
   </>
 );

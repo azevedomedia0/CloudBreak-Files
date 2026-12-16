@@ -14,6 +14,14 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import {
+  decodeRecoveryKey,
+  encodeRecoveryKey,
+  unwrapVaultKey,
+  wrapVaultKey,
+  type StoredKeyring,
+} from '../src/services/vaultKeyring.ts';
+
 const PBKDF2_ITERATIONS = 600_000;
 const VERIFIER_DOMAIN = 'aethercloud-vault-verifier';
 const SESSION_KEY_DOMAIN = 'aethercloud-file-session';
@@ -41,6 +49,14 @@ interface Fixture {
   sessionEncrypt: EncryptedAsset;
   sessionKeyFingerprint: string;
   verifier: { iterations: number; salt: string; hash: string };
+  keyring: {
+    passphrase: string;
+    vaultKeyHex: string;
+    saltHex: string;
+    nonceHex: string;
+    keyring: StoredKeyring;
+    recoveryKey: string;
+  };
 }
 
 interface StreamFixture {
@@ -302,6 +318,53 @@ async function main(): Promise<void> {
   await rejects('bit flip', flipped);
   await rejects('wrong key', streamFile, new Uint8Array(32).fill(9));
   console.log('  ✓ Web Crypto rejects truncated, reordered, duplicated, flipped and wrong-key CBSTRM02 streams');
+  // —— Vault keyring (vault key wrapped by the passphrase) and recovery key text ——
+  const kr = fixture.keyring;
+  const vaultKey = fromHex(kr.vaultKeyHex);
+  const unwrapped = await unwrapVaultKey(kr.keyring, kr.passphrase);
+  assertBytesEq('keyring unwrap', unwrapped, vaultKey);
+  console.log('  ✓ Web Crypto unwraps the Rust keyring');
+
+  const rewrapped = await wrapVaultKey(kr.passphrase, vaultKey, {
+    salt: fromHex(kr.saltHex),
+    nonce: fromHex(kr.nonceHex),
+  });
+  assertEq('keyring ciphertext', rewrapped.wrappedKey.ciphertext, kr.keyring.wrappedKey.ciphertext);
+  assertEq('keyring fingerprint', rewrapped.keyFingerprint, kr.keyring.keyFingerprint);
+  console.log('  ✓ Web Crypto wraps the vault key to the same bytes as Rust');
+
+  assertEq('recovery key text', await encodeRecoveryKey(vaultKey), kr.recoveryKey);
+  assertBytesEq('recovery key decode', await decodeRecoveryKey(kr.recoveryKey), vaultKey);
+  assertBytesEq(
+    'recovery key decode (lowercase, spaces)',
+    await decodeRecoveryKey(kr.recoveryKey.toLowerCase().replace(/-/g, ' ')),
+    vaultKey
+  );
+  console.log('  ✓ Recovery key text matches Rust and decodes forgivingly');
+
+  let keyringWrongFailed = false;
+  try {
+    await unwrapVaultKey(kr.keyring, 'wrong passphrase!!');
+  } catch {
+    keyringWrongFailed = true;
+  }
+  if (!keyringWrongFailed) throw new Error('wrong passphrase should fail keyring unwrap');
+  const tampered = { ...kr.keyring, wrappedKey: { ...kr.keyring.wrappedKey, ciphertext: `00${kr.keyring.wrappedKey.ciphertext.slice(2)}` } };
+  let tamperFailed = false;
+  try {
+    await unwrapVaultKey(tampered, kr.passphrase);
+  } catch {
+    tamperFailed = true;
+  }
+  if (!tamperFailed) throw new Error('tampered keyring should fail unwrap');
+  let typoFailed = false;
+  try {
+    await decodeRecoveryKey(kr.recoveryKey.slice(0, -1) + (kr.recoveryKey.endsWith('A') ? 'B' : 'A'));
+  } catch {
+    typoFailed = true;
+  }
+  if (!typoFailed) throw new Error('mistyped recovery key should be rejected');
+  console.log('  ✓ Wrong passphrase, tampered keyring and mistyped recovery key all fail');
 
   passKey.fill(0);
   sessionKey.fill(0);

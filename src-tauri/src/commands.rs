@@ -1,6 +1,6 @@
 use crate::blocking;
 use crate::crypto::{
-    self, EncryptedAsset, PassphraseVerifier, StreamEncryptResult, KEY_LEN, MAX_SESSION_BYTES,
+    self, EncryptedAsset, StreamEncryptResult, KEY_LEN, MAX_SESSION_BYTES,
 };
 use crate::local_fs::{self, LocalRoots};
 use std::path::Path;
@@ -8,6 +8,7 @@ use crate::media::{
     self, FfmpegStatus, MediaProcessResult, PhotoRenderRequest, PhotoRenderResult, VideoTrimRequest,
 };
 use crate::storage::{CloudAccount, StorageManager, StorageStats};
+use crate::vault_keyring;
 use crate::vault_store;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
@@ -16,11 +17,10 @@ use std::sync::{Mutex, MutexGuard};
 use tauri::{AppHandle, Manager, State};
 use zeroize::{Zeroize, Zeroizing};
 
-/// Vault state. The verifier is saved in the app data folder. The first unlock ever sets the passphrase.
-/// After unlock, a file-encryption session key stays in Rust memory only (never sent to JS).
+/// Vault state. `vault.json` in the app data folder is read at each unlock. The first unlock ever creates the vault.
+/// After unlock, the file-encryption key stays in Rust memory (it only leaves it as the recovery key, on request).
 #[derive(Default)]
 pub struct VaultState {
-    pub verifier: Option<PassphraseVerifier>,
     pub unlocked: bool,
     session_key: Option<[u8; KEY_LEN]>,
 }
@@ -253,51 +253,100 @@ fn vault_file(app: &AppHandle) -> Result<std::path::PathBuf, String> {
         .map_err(|e| format!("Could not find the app data folder: {e}"))
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnlockOutcome {
+    /// True when this unlock created a new vault.
+    pub created: bool,
+    /// Only set when `created`. Show it once so the user can save it.
+    pub recovery_key: Option<String>,
+}
+
 #[tauri::command]
-pub async fn unlock_sovereign_vault(passphrase: String, app: AppHandle) -> Result<bool, String> {
+pub async fn unlock_sovereign_vault(passphrase: String, app: AppHandle) -> Result<UnlockOutcome, String> {
     blocking::run(move || unlock_blocking(&app, passphrase)).await
 }
 
-fn unlock_blocking(app: &AppHandle, passphrase: String) -> Result<bool, String> {
+fn unlock_blocking(app: &AppHandle, passphrase: String) -> Result<UnlockOutcome, String> {
     let path = vault_file(app)?;
     unlock_with(&app.state::<AppState>(), &path, &passphrase)
 }
 
-/// Two PBKDF2 runs (verify, then derive the session key) take noticeable time, so the vault lock
-/// is only taken briefly before and after them, never during.
-fn unlock_with(state: &AppState, path: &std::path::Path, passphrase: &str) -> Result<bool, String> {
+/// PBKDF2 runs take noticeable time, so the vault lock is only taken briefly after them, never during.
+/// The gate makes two first unlocks at once agree on one vault instead of each creating its own.
+fn unlock_with(state: &AppState, path: &std::path::Path, passphrase: &str) -> Result<UnlockOutcome, String> {
     crypto::validate_passphrase(passphrase).map_err(|e| e.to_string())?;
     let _gate = UNLOCK_GATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
 
-    let existing = {
-        let mut vault = lock(&state.vault);
-        if vault.verifier.is_none() {
-            vault.verifier = vault_store::load(path)?;
-        }
-        vault.verifier.clone()
-    };
-
-    let (verifier, key) = match existing {
-        Some(verifier) => {
-            if !crypto::verify_passphrase(&verifier, passphrase) {
-                return Err("Incorrect passphrase".into());
-            }
-            let key = crypto::derive_session_key(passphrase, verifier.salt(), verifier.iterations());
-            (verifier, key)
+    match vault_store::load(path)? {
+        Some(file) => {
+            let key = vault_store::unlock(&file, passphrase)?;
+            lock(&state.vault).set_session(key);
+            Ok(UnlockOutcome { created: false, recovery_key: None })
         }
         None => {
-            let verifier = crypto::create_verifier(passphrase).map_err(|e| e.to_string())?;
+            let (file, key) = vault_store::create(passphrase)?;
             // Save first, so the vault is never unlocked with a passphrase that was not stored.
-            vault_store::save(path, &verifier)?;
-            let key = crypto::derive_session_key(passphrase, verifier.salt(), verifier.iterations());
-            (verifier, key)
+            vault_store::save(path, &file)?;
+            let recovery_key = vault_keyring::encode_recovery_key(&key);
+            lock(&state.vault).set_session(key);
+            Ok(UnlockOutcome { created: true, recovery_key: Some(recovery_key) })
         }
-    };
+    }
+}
 
-    let mut vault = lock(&state.vault);
-    vault.verifier = Some(verifier);
-    vault.set_session(key);
-    Ok(true)
+fn require_unlocked(state: &AppState, message: &str) -> Result<(), String> {
+    if lock(&state.vault).unlocked {
+        Ok(())
+    } else {
+        Err(message.into())
+    }
+}
+
+/// Re-wrap the vault key under a new passphrase. Existing encrypted files stay readable.
+#[tauri::command]
+pub async fn vault_change_passphrase(
+    old_passphrase: String,
+    new_passphrase: String,
+    app: AppHandle,
+) -> Result<(), String> {
+    blocking::run(move || {
+        let path = vault_file(&app)?;
+        require_unlocked(&app.state::<AppState>(), "Unlock the vault to change its passphrase")?;
+        let file = vault_store::load(&path)?.ok_or_else(|| "The vault file is missing. Use your recovery key to rebuild it.".to_string())?;
+        let changed = vault_store::change_passphrase(&file, &old_passphrase, &new_passphrase)?;
+        vault_store::save(&path, &changed)
+    })
+    .await
+}
+
+/// The recovery key for the current vault. Needs the passphrase again.
+#[tauri::command]
+pub async fn vault_recovery_key(passphrase: String, app: AppHandle) -> Result<String, String> {
+    blocking::run(move || {
+        let path = vault_file(&app)?;
+        require_unlocked(&app.state::<AppState>(), "Unlock the vault to see its recovery key")?;
+        let file = vault_store::load(&path)?.ok_or_else(|| "The vault file is missing. Use your recovery key to rebuild it.".to_string())?;
+        let key = vault_store::unlock(&file, &passphrase)?;
+        Ok(vault_keyring::encode_recovery_key(&key))
+    })
+    .await
+}
+
+/// Rebuild `vault.json` from the recovery key, set a new passphrase and unlock.
+#[tauri::command]
+pub async fn vault_recover(
+    recovery_key: String,
+    new_passphrase: String,
+    app: AppHandle,
+) -> Result<(), String> {
+    blocking::run(move || {
+        let path = vault_file(&app)?;
+        let (_, key) = vault_store::recover(&path, &recovery_key, &new_passphrase)?;
+        lock(&app.state::<AppState>().vault).set_session(key);
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]

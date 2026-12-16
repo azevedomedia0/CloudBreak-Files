@@ -5,12 +5,15 @@ import {
 } from '@/src/icons';
 import { formatFingerprint } from '../utils/crypto';
 import { useDialogA11y } from '../a11y/useDialogA11y';
+import type { VaultActions } from '../hooks/useVault';
+import { VaultRecoverySection } from './vault/VaultRecovery';
 
 interface VaultSecurityModalProps {
   isOpen: boolean;
   onClose: () => void;
   isVaultUnlocked: boolean;
   onToggleVaultLock: (unlocked: boolean, passphrase?: string) => void | Promise<void>;
+  vaultActions: VaultActions;
 }
 
 export const VaultSecurityModal: React.FC<VaultSecurityModalProps> = ({
@@ -18,6 +21,7 @@ export const VaultSecurityModal: React.FC<VaultSecurityModalProps> = ({
   onClose,
   isVaultUnlocked,
   onToggleVaultLock,
+  vaultActions,
 }) => {
   const [passphrase, setPassphrase] = useState<string>('');
   const [isAuditing, setIsAuditing] = useState<boolean>(false);
@@ -26,7 +30,6 @@ export const VaultSecurityModal: React.FC<VaultSecurityModalProps> = ({
   const [vaultBusy, setVaultBusy] = useState<boolean>(false);
 
   const keyFingerprint = '9c:a1:83:fe:72:0b:da:51:98:3c:e4:aa:4f:b1:20:99';
-  const seedWords = 'aurora quantum vector velvet prism cipher kinetic obsidian horizon cobalt zenith echo';
 
   const { dialogProps, titleId } = useDialogA11y({ onClose, active: isOpen });
 
@@ -122,7 +125,7 @@ export const VaultSecurityModal: React.FC<VaultSecurityModalProps> = ({
             </div>
             
             <p className="text-xs text-neutral-400">
-              When locked, media previews in the sovereign vault require your private passphrase for decryption. The first unlock sets the passphrase (8 or more characters); later unlocks — including after a page reload — must match it. Keep it safe. It cannot be recovered.
+              When locked, media previews in the sovereign vault require your private passphrase for decryption. The first unlock sets the passphrase (8 or more characters); later unlocks — including after a page reload — must match it. Save the recovery key shown when the vault is created: it is the way back in if you forget the passphrase or lose the vault data.
             </p>
 
             {!isVaultUnlocked && (
@@ -185,21 +188,12 @@ export const VaultSecurityModal: React.FC<VaultSecurityModalProps> = ({
             </div>
           </div>
 
-          {/* 12-Word Vault Recovery Mnemonic */}
+          {/* Passphrase change and recovery key */}
           <div className="space-y-2">
             <h4 className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">
-              Offline Recovery Seed
+              Passphrase &amp; Recovery
             </h4>
-            <div className="p-3 bg-neutral-950 rounded-lg border border-neutral-800/80">
-              <div className="grid grid-cols-4 gap-2 font-mono text-[11px] text-neutral-400">
-                {seedWords.split(' ').map((word, i) => (
-                  <div key={i} className="flex gap-1.5">
-                    <span className="text-neutral-600 select-none">{(i + 1).toString().padStart(2, '0')}</span>
-                    <span className="text-neutral-200">{word}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <VaultRecoverySection isVaultUnlocked={isVaultUnlocked} actions={vaultActions} />
           </div>
 
           {/* E2EE Audit Trigger */}

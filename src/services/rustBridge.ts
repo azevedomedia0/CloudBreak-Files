@@ -12,10 +12,28 @@
 
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import {
-  loadBrowserVerifier,
-  saveBrowserVerifier,
-  type StoredPassphraseVerifier,
+  isKeyring,
+  keepReplacedBrowserVault,
+  loadBrowserVault,
+  readRawBrowserVault,
+  saveBrowserVault,
+  type StoredVault,
 } from './browserVaultStore';
+import {
+  KeyringUnwrapError,
+  asBuffer,
+  createKeyring,
+  decodeRecoveryKey,
+  deriveKeyBytes,
+  domainSalt,
+  encodeRecoveryKey,
+  fingerprintFromKeyBytes,
+  fromHex,
+  sha256Hex,
+  toHex,
+  unwrapVaultKey,
+  wrapVaultKey,
+} from './vaultKeyring';
 
 export interface RustEncryptedAsset {
   ciphertext: string;
@@ -36,6 +54,12 @@ export interface RustStreamEncryptResult {
   algorithm: string;
 }
 
+/** Result of an unlock. `recoveryKey` is only set when the unlock created a new vault. */
+export interface VaultUnlockOutcome {
+  created: boolean;
+  recoveryKey?: string;
+}
+
 export interface RustStorageStats {
   totalUsed: number;
   totalQuota: number;
@@ -45,27 +69,10 @@ export interface RustStorageStats {
 type InvokeFn = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
 
 // Keep in sync with PBKDF2_ITERATIONS / MAX_SESSION_BYTES in src-tauri/src/crypto.rs.
-const PBKDF2_ITERATIONS = 600_000;
 const MIN_PASSPHRASE_LEN = 8;
 const MAX_SESSION_BYTES = 32 * 1024 * 1024;
 const VERIFIER_DOMAIN = 'aethercloud-vault-verifier';
 const SESSION_KEY_DOMAIN = 'aethercloud-file-session';
-
-const toHex = (bytes: Uint8Array): string =>
-  Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-
-const fromHex = (hex: string): Uint8Array => {
-  if (hex.length % 2 !== 0 || /[^0-9a-f]/i.test(hex)) {
-    throw new Error('Invalid hex string');
-  }
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) {
-    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  }
-  return out;
-};
-
-const asBuffer = (bytes: Uint8Array): BufferSource => bytes as unknown as BufferSource;
 
 function bytesToBase64(bytes: Uint8Array): string {
   const CHUNK = 0x8000;
@@ -97,37 +104,6 @@ function assertSessionSize(byteLength: number): void {
   }
 }
 
-async function deriveKeyBytes(
-  passphrase: string,
-  salt: Uint8Array,
-  iterations: number = PBKDF2_ITERATIONS
-): Promise<Uint8Array> {
-  if (!Number.isInteger(iterations) || iterations <= 0) {
-    throw new Error('Invalid PBKDF2 iteration count');
-  }
-  const material = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(passphrase),
-    { name: 'PBKDF2' },
-    false,
-    ['deriveBits']
-  );
-  const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt: asBuffer(salt), iterations, hash: 'SHA-256' },
-    material,
-    256
-  );
-  return new Uint8Array(bits);
-}
-
-async function sha256Hex(data: Uint8Array): Promise<string> {
-  return toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', asBuffer(data))));
-}
-
-function fingerprintFromKeyBytes(keyBytes: Uint8Array): Promise<string> {
-  return sha256Hex(keyBytes).then(hash => hash.slice(0, 16).match(/.{2}/g)!.join(':'));
-}
-
 async function aesKey(raw: Uint8Array, usage: KeyUsage[]): Promise<CryptoKey> {
   return crypto.subtle.importKey('raw', asBuffer(raw), { name: 'AES-GCM' }, false, usage);
 }
@@ -139,21 +115,13 @@ function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-function domainSalt(domain: string, salt: Uint8Array): Uint8Array {
-  const domainBytes = new TextEncoder().encode(domain);
-  const out = new Uint8Array(domainBytes.length + salt.length);
-  out.set(domainBytes, 0);
-  out.set(salt, domainBytes.length);
-  return out;
-}
-
 class RustBridgeService {
   /**
-   * Browser-mode vault verifier (salted hash only). Loaded from localStorage on demand
+   * Browser-mode vault record (legacy verifier or keyring). Loaded from localStorage on demand
    * so the passphrase check survives reload. Session key is still memory-only.
    */
-  private webVerifier: { salt: Uint8Array; hash: string; iterations: number } | null = null;
-  private webVerifierLoaded = false;
+  private webVault: StoredVault | null = null;
+  private webVaultLoaded = false;
   private webUnlocked = false;
   /** Non-extractable AES-GCM key held only while the vault is unlocked (browser mode). */
   private webSessionKey: CryptoKey | null = null;
@@ -348,19 +316,10 @@ class RustBridgeService {
     }
   }
 
-  private async establishWebSession(
-    passphrase: string,
-    salt: Uint8Array,
-    iterations: number
-  ): Promise<void> {
-    const keyBytes = await deriveKeyBytes(
-      passphrase,
-      domainSalt(SESSION_KEY_DOMAIN, salt),
-      iterations
-    );
+  private async establishWebSession(keyBytes: Uint8Array): Promise<void> {
     this.webSessionFingerprint = await fingerprintFromKeyBytes(keyBytes);
     this.webSessionKey = await aesKey(keyBytes, ['encrypt', 'decrypt']);
-    keyBytes.fill(0);
+    this.webUnlocked = true;
   }
 
   private clearWebSession(): void {
@@ -369,75 +328,150 @@ class RustBridgeService {
     this.webUnlocked = false;
   }
 
-  /** Load verifier from localStorage once (browser mode only). */
-  private ensureWebVerifierLoaded(): void {
-    if (this.webVerifierLoaded) return;
-    this.webVerifierLoaded = true;
-    const stored = loadBrowserVerifier();
-    if (!stored) return;
-    this.webVerifier = {
-      salt: fromHex(stored.salt),
-      hash: stored.hash.toLowerCase(),
-      iterations: stored.iterations,
-    };
+  /** Load the vault record from localStorage once (browser mode only). */
+  private ensureWebVaultLoaded(): void {
+    if (this.webVaultLoaded) return;
+    this.webVault = loadBrowserVault();
+    this.webVaultLoaded = true;
   }
 
-  private persistWebVerifier(): void {
-    if (!this.webVerifier) return;
-    const record: StoredPassphraseVerifier = {
-      iterations: this.webVerifier.iterations,
-      salt: toHex(this.webVerifier.salt),
-      hash: this.webVerifier.hash,
-    };
-    saveBrowserVerifier(record);
+  /** Check the passphrase against a stored vault and return the file-encryption key bytes. */
+  private async webKeyFromVault(vault: StoredVault, passphrase: string): Promise<Uint8Array> {
+    if (isKeyring(vault)) {
+      try {
+        return await unwrapVaultKey(vault, passphrase);
+      } catch (err) {
+        if (err instanceof KeyringUnwrapError) throw new Error('Incorrect passphrase');
+        throw err;
+      }
+    }
+    const candidate = toHex(
+      await deriveKeyBytes(passphrase, domainSalt(VERIFIER_DOMAIN, fromHex(vault.salt)), vault.iterations)
+    );
+    if (!constantTimeEqual(candidate, vault.hash.toLowerCase())) {
+      throw new Error('Incorrect passphrase');
+    }
+    return deriveKeyBytes(passphrase, domainSalt(SESSION_KEY_DOMAIN, fromHex(vault.salt)), vault.iterations);
   }
 
   /** True when a vault passphrase has been set (browser: localStorage; Tauri: always unknown → false). */
   public hasVaultConfigured(): boolean {
     if (this.isTauriAvailable()) return false;
     try {
-      this.ensureWebVerifierLoaded();
-      return this.webVerifier !== null;
+      this.ensureWebVaultLoaded();
+      return this.webVault !== null;
     } catch {
       return true; // corrupt store still means a vault was configured
     }
   }
 
-  /** Unlock the vault. The first unlock after launch sets the passphrase. Later unlocks must match it. */
-  public async unlockVault(passphrase: string): Promise<void> {
+  /**
+   * Unlock the vault. The first unlock after launch creates it and returns its recovery key,
+   * once. Later unlocks must match the passphrase.
+   */
+  public async unlockVault(passphrase: string): Promise<VaultUnlockOutcome> {
     assertPassphrase(passphrase);
 
     const invokeFn = this.getInvoke();
     if (invokeFn) {
-      await invokeFn('unlock_sovereign_vault', { passphrase });
+      return (await invokeFn('unlock_sovereign_vault', { passphrase })) as VaultUnlockOutcome;
+    }
+
+    this.ensureWebVaultLoaded();
+
+    if (!this.webVault) {
+      const { keyring, key } = await createKeyring(passphrase);
+      // Persist before marking unlocked so a crash never unlocks without a stored vault.
+      saveBrowserVault(keyring);
+      this.webVault = keyring;
+      const recoveryKey = await encodeRecoveryKey(key);
+      await this.establishWebSession(key);
+      key.fill(0);
+      return { created: true, recoveryKey };
+    }
+
+    const key = await this.webKeyFromVault(this.webVault, passphrase);
+    await this.establishWebSession(key);
+    key.fill(0);
+    return { created: false };
+  }
+
+  /**
+   * Re-wrap the vault key under a new passphrase. Encrypted files stay readable because the
+   * file key itself does not change.
+   */
+  public async changeVaultPassphrase(oldPassphrase: string, newPassphrase: string): Promise<void> {
+    assertPassphrase(newPassphrase);
+    const invokeFn = this.getInvoke();
+    if (invokeFn) {
+      await invokeFn('vault_change_passphrase', { oldPassphrase, newPassphrase });
+      return;
+    }
+    this.ensureWebVaultLoaded();
+    if (!this.webUnlocked) throw new Error('Unlock the vault to change its passphrase');
+    if (!this.webVault) throw new Error('The vault data is missing. Use your recovery key to rebuild it.');
+    const key = await this.webKeyFromVault(this.webVault, oldPassphrase);
+    try {
+      const keyring = await wrapVaultKey(newPassphrase, key);
+      saveBrowserVault(keyring);
+      this.webVault = keyring;
+    } finally {
+      key.fill(0);
+    }
+  }
+
+  /** The recovery key for the unlocked vault. Needs the passphrase again. */
+  public async getRecoveryKey(passphrase: string): Promise<string> {
+    const invokeFn = this.getInvoke();
+    if (invokeFn) {
+      return (await invokeFn('vault_recovery_key', { passphrase })) as string;
+    }
+    this.ensureWebVaultLoaded();
+    if (!this.webUnlocked) throw new Error('Unlock the vault to see its recovery key');
+    if (!this.webVault) throw new Error('The vault data is missing. Use your recovery key to rebuild it.');
+    const key = await this.webKeyFromVault(this.webVault, passphrase);
+    try {
+      return await encodeRecoveryKey(key);
+    } finally {
+      key.fill(0);
+    }
+  }
+
+  /**
+   * Rebuild vault access from the recovery key and set a new passphrase, then unlock.
+   * Works when the vault data was lost or the passphrase was forgotten. A keyring for a
+   * different key is never replaced; any other existing data is copied aside first.
+   */
+  public async recoverVault(recoveryKey: string, newPassphrase: string): Promise<void> {
+    assertPassphrase(newPassphrase);
+    const invokeFn = this.getInvoke();
+    if (invokeFn) {
+      await invokeFn('vault_recover', { recoveryKey, newPassphrase });
       return;
     }
 
-    this.ensureWebVerifierLoaded();
-
-    const verifierHash = async (salt: Uint8Array, iterations: number) =>
-      toHex(await deriveKeyBytes(passphrase, domainSalt(VERIFIER_DOMAIN, salt), iterations));
-
-    if (!this.webVerifier) {
-      const salt = crypto.getRandomValues(new Uint8Array(16));
-      const iterations = PBKDF2_ITERATIONS;
-      const hash = await verifierHash(salt, iterations);
-      this.webVerifier = { salt, hash, iterations };
-      // Persist before marking unlocked so a crash never unlocks without a stored verifier.
-      this.persistWebVerifier();
-    } else {
-      const candidate = await verifierHash(this.webVerifier.salt, this.webVerifier.iterations);
-      if (!constantTimeEqual(candidate, this.webVerifier.hash)) {
-        throw new Error('Incorrect passphrase');
+    const key = await decodeRecoveryKey(recoveryKey);
+    try {
+      let existing: StoredVault | null = null;
+      try {
+        existing = loadBrowserVault();
+      } catch {
+        existing = null; // unreadable data: recovery replaces it, after keeping a copy
       }
-    }
+      if (existing && isKeyring(existing) && existing.keyFingerprint !== (await fingerprintFromKeyBytes(key))) {
+        throw new Error('This recovery key does not belong to this vault.');
+      }
+      const raw = readRawBrowserVault();
+      if (raw !== null) keepReplacedBrowserVault(raw);
 
-    await this.establishWebSession(
-      passphrase,
-      this.webVerifier.salt,
-      this.webVerifier.iterations
-    );
-    this.webUnlocked = true;
+      const keyring = await wrapVaultKey(newPassphrase, key);
+      saveBrowserVault(keyring);
+      this.webVault = keyring;
+      this.webVaultLoaded = true;
+      await this.establishWebSession(key);
+    } finally {
+      key.fill(0);
+    }
   }
 
   public async lockVault(): Promise<void> {
@@ -457,8 +491,8 @@ class RustBridgeService {
 
   /** Test helper: drop in-memory browser vault state (simulates a page reload). */
   public resetBrowserVaultMemoryForTests(): void {
-    this.webVerifier = null;
-    this.webVerifierLoaded = false;
+    this.webVault = null;
+    this.webVaultLoaded = false;
     this.clearWebSession();
   }
 }

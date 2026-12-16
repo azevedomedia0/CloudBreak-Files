@@ -24,5 +24,25 @@
     "hash": "ac34237c190761c02adaa152aa0f77d05026ec57c02a422f0cd02aefed3f28ac",
     "iterations": 600000,
     "salt": "0102030405060708090a0b0c0d0e0f10"
+  },
+  "keyring": {
+    "keyring": {
+      "kdf": {
+        "algorithm": "PBKDF2-HMAC-SHA256",
+        "iterations": 600000,
+        "salt": "2122232425262728292a2b2c2d2e2f30"
+      },
+      "keyFingerprint": "f6:c5:42:c6:3d:1d:2d:04",
+      "version": 2,
+      "wrappedKey": {
+        "ciphertext": "7f029507d4308a0b1226259c17194dc55114d23051411723682f8b0ae09ea4fa8dd8f90742725441e6e7ebddae3c2ff9",
+        "nonce": "c0c1c2c3c4c5c6c7c8c9cacb"
+      }
+    },
+    "nonceHex": "c0c1c2c3c4c5c6c7c8c9cacb",
+    "passphrase": "correct horse battery",
+    "recoveryKey": "CBRK1-811MC-JAC9X-95AP2-VBSGP-8SVAD-NR76X-KSFHZ-R51C8-HE793-54QKA-EJ5WG",
+    "saltHex": "2122232425262728292a2b2c2d2e2f30",
+    "vaultKeyHex": "404346494c4f5255585b5e6164676a6d707376797c7f8285888b8e9194979a9d"
   }
 }

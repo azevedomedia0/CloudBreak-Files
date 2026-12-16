@@ -3,6 +3,7 @@ pub mod cloud_http;
 pub mod commands;
 pub mod credentials_store;
 pub mod crypto;
+pub mod vault_keyring;
 pub mod local_fs;
 pub mod macos_full_disk_access;
 #[cfg(target_os = "macos")]
@@ -106,6 +107,9 @@ pub fn run() {
             commands::get_storage_overview,
             commands::list_cloud_accounts,
             commands::unlock_sovereign_vault,
+            commands::vault_change_passphrase,
+            commands::vault_recovery_key,
+            commands::vault_recover,
             commands::lock_sovereign_vault,
             commands::check_vault_status,
             commands::process_photo_render,
