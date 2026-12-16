@@ -57,6 +57,16 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.1.7" date="2026-12-16">
+      <description>
+        <p>
+          Vault recovery key and change passphrase, authenticated CBSTRM02 file encryption,
+          authenticated and authorized P2P sharing, a locked-down web view, keyboard and
+          screen-reader accessibility, faster startup, and file operations that no longer
+          freeze the window.
+        </p>
+      </description>
+    </release>
     <release version="0.1.5" date="2026-10-10">
       <description>
         <p>
