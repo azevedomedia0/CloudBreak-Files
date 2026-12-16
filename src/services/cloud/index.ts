@@ -1,7 +1,6 @@
 import { CloudProviderId } from '../../types';
 import { dropboxAdapter, syncDropbox, testDropbox } from './adapters/dropbox';
 import { googleDriveAdapter, syncGoogleDrive, testGoogleDrive } from './adapters/googleDrive';
-import { syncMega, testMega } from './adapters/mega';
 import { nextcloudAdapter, syncNextcloud, testNextcloud } from './adapters/nextcloud';
 import { oneDriveAdapter, syncOneDrive, testOneDrive } from './adapters/oneDrive';
 import { credentialStore } from './credentials';
@@ -34,6 +33,8 @@ export type { UploadSource, TransferContext } from './types';
 export { transferStore } from './transfers';
 export type { TransferJob } from './transfers';
 
+const MEGA_UNSUPPORTED = 'MEGA is not supported yet. CloudBreak cannot sign in to MEGA or read its encrypted files.';
+
 async function testWith(creds: ProviderCredentials): Promise<ProviderAccountInfo> {
   switch (creds.provider) {
     case 'Google Drive':
@@ -43,7 +44,7 @@ async function testWith(creds: ProviderCredentials): Promise<ProviderAccountInfo
     case 'OneDrive':
       return testOneDrive(creds);
     case 'MEGA Drive':
-      return testMega(creds);
+      throw new Error(MEGA_UNSUPPORTED);
     case 'Nextcloud':
       return testNextcloud(creds);
   }
@@ -58,7 +59,7 @@ async function syncWith(creds: ProviderCredentials): Promise<ProviderSyncResult>
     case 'OneDrive':
       return syncOneDrive(creds);
     case 'MEGA Drive':
-      return syncMega(creds);
+      throw new Error(MEGA_UNSUPPORTED);
     case 'Nextcloud':
       return syncNextcloud(creds);
   }
@@ -180,7 +181,6 @@ export const cloudService = {
     accountId: CloudProviderId;
     info: ProviderAccountInfo;
     library: MappedCloudLibrary;
-    note?: string;
   }> {
     const accountId = input.accountId || accountIdForProvider(input.provider);
     const saved = credentialStore.get(accountId);
@@ -204,11 +204,7 @@ export const cloudService = {
     await credentialStore.save(creds);
     const library = mapRemoteEntries(accountId, result.entries);
 
-    const note = input.provider === 'MEGA Drive'
-      ? 'MEGA login verified. Full encrypted file listing needs the MEGA client SDK.'
-      : undefined;
-
-    return { accountId, info: result.account, library, note };
+    return { accountId, info: result.account, library };
   },
 
   /** Sign in through the system browser (Google Drive, Dropbox, OneDrive), then load the account. */
@@ -232,7 +228,6 @@ export const cloudService = {
   async syncAccount(accountId: CloudProviderId): Promise<{
     info: ProviderAccountInfo;
     library: MappedCloudLibrary;
-    note?: string;
   } | null> {
     const creds = credentialStore.get(accountId);
     if (!creds) return null;
@@ -245,10 +240,7 @@ export const cloudService = {
       throw err;
     }
     const library = mapRemoteEntries(accountId, result.entries);
-    const note = creds.provider === 'MEGA Drive'
-      ? 'MEGA login verified. Full encrypted file listing needs the MEGA client SDK.'
-      : undefined;
-    return { info: result.account, library, note };
+    return { info: result.account, library };
   },
 
   async disconnect(accountId: CloudProviderId): Promise<void> {
@@ -261,6 +253,6 @@ export const cloudService = {
   },
 
   providerKinds(): CloudProviderKind[] {
-    return ['Google Drive', 'Dropbox', 'OneDrive', 'MEGA Drive', 'Nextcloud'];
+    return ['Google Drive', 'Dropbox', 'OneDrive', 'Nextcloud'];
   },
 };

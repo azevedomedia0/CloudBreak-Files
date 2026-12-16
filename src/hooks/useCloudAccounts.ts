@@ -1,6 +1,7 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import type { CloudAccount, CloudProviderId, FileItem, FolderItem } from '../types';
 import { cloudService, credentialStore, isNeedsReconnect } from '../services/cloud';
+import { isProviderSupported } from '../services/cloud/types';
 import { buildCloudAccount } from '../utils/cloudAccount';
 import type { MountedCloudResult } from '../components/AddAccountModal';
 import type { CloudSyncPayload } from '../components/CloudProviderIntegrationModal';
@@ -118,6 +119,12 @@ export function useCloudAccounts({
         await desktopScanReady;
         await cloudService.hydrateCredentials();
         if (cancelled) return;
+        // MEGA cannot be connected, so a saved MEGA login is useless. Delete it rather than keep a password around.
+        const unsupported = credentialStore.list().filter(c => !isProviderSupported(c.provider));
+        for (const creds of unsupported) await cloudService.disconnect(creds.accountId);
+        if (unsupported.length) {
+          showToast(`${unsupported.map(c => c.provider).join(', ')} is not supported yet. The saved sign-in was removed.`);
+        }
         const credsList = credentialStore.list();
         // Show offline placeholders immediately so the sidebar fills without waiting on network.
         for (const creds of credsList) {

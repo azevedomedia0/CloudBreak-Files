@@ -29,11 +29,11 @@ interface AddAccountModalProps {
   onAddAccount: (result: MountedCloudResult) => void;
 }
 
-const PROVIDERS: { name: CloudProviderKind; desc: string; auth: 'token' | 'webdav' | 'mega' }[] = [
+const PROVIDERS: { name: CloudProviderKind; desc: string; auth: 'token' | 'webdav' | 'unsupported' }[] = [
   { name: 'Google Drive', desc: 'Sign in with Google', auth: 'token' },
   { name: 'Dropbox', desc: 'Sign in with Dropbox', auth: 'token' },
   { name: 'OneDrive', desc: 'Sign in with Microsoft', auth: 'token' },
-  { name: 'MEGA Drive', desc: 'Email + password (prelogin)', auth: 'mega' },
+  { name: 'MEGA Drive', desc: 'Not supported yet', auth: 'unsupported' },
   { name: 'Nextcloud', desc: 'WebDAV URL + app password', auth: 'webdav' },
 ];
 
@@ -106,7 +106,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
     setBusy(true);
     setError(null);
     try {
-      const { accountId, info, library, note } = await cloudService.connectAndSync({
+      const { info, library } = await cloudService.connectAndSync({
         provider,
         accessToken: accessToken.trim() || undefined,
         username: username.trim() || undefined,
@@ -116,7 +116,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
 
       const account = buildCloudAccount(provider, info, endpoint.trim());
 
-      onAddAccount({ account, folders: library.folders, files: library.files, note });
+      onAddAccount({ account, folders: library.folders, files: library.files });
       setAccessToken('');
       setPassword('');
       onClose();
@@ -172,7 +172,9 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
                   type="button"
                   key={p.name}
                   onClick={() => selectProvider(p.name)}
-                  className={`p-3 rounded-lg border text-left transition-colors flex items-center gap-2.5 ${
+                  disabled={p.auth === 'unsupported'}
+                  title={p.auth === 'unsupported' ? 'CloudBreak cannot connect to this provider yet' : undefined}
+                  className={`p-3 rounded-lg border text-left transition-colors flex items-center gap-2.5 disabled:opacity-40 disabled:cursor-not-allowed ${
                     provider === p.name
                       ? 'bg-cyan-950/40 border-cyan-500/60 text-cyan-200'
                       : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-neutral-200'
@@ -250,12 +252,12 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
             </div>
           )}
 
-          {(meta.auth === 'webdav' || meta.auth === 'mega') && (
+          {meta.auth === 'webdav' && (
             <>
               <label className="block space-y-1.5">
                 <span className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider flex items-center gap-1.5">
                   <User className="w-3.5 h-3.5" />
-                  {meta.auth === 'mega' ? 'Email' : 'Username'}
+                  Username
                 </span>
                 <input
                   value={username}
@@ -268,7 +270,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
               <label className="block space-y-1.5">
                 <span className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider flex items-center gap-1.5">
                   <KeyRound className="w-3.5 h-3.5" />
-                  {meta.auth === 'mega' ? 'Password' : 'App password'}
+                  App password
                 </span>
                 <input
                   type="password"
@@ -317,7 +319,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
             >
               Cancel
             </button>
-            {(meta.auth !== 'token' || tokenFormVisible) && (
+            {(meta.auth === 'webdav' || tokenFormVisible) && (
             <button
               type="submit"
               disabled={busy}

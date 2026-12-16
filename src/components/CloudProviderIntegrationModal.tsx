@@ -39,7 +39,6 @@ function asProviderKind(provider: string): CloudProviderKind | null {
     provider === 'Google Drive'
     || provider === 'Dropbox'
     || provider === 'OneDrive'
-    || provider === 'MEGA Drive'
     || provider === 'Nextcloud'
   ) {
     return provider;
@@ -164,7 +163,7 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
     setIsSyncing(true);
     setTestError(null);
     try {
-      const { info, library, note } = await cloudService.connectAndSync(buildCreds());
+      const { info, library } = await cloudService.connectAndSync(buildCreds());
       const updated: CloudAccount = {
         ...account,
         name: accountName.trim() || account.name,
@@ -175,9 +174,9 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
         liveConnected: true,
         endpoint: serverEndpoint.trim() || defaultEndpoint(kind),
       };
-      onSyncLibrary?.({ account: updated, folders: library.folders, files: library.files, note });
+      onSyncLibrary?.({ account: updated, folders: library.folders, files: library.files });
       onUpdateAccount?.(updated);
-      onShowToast?.(note || `Synced ${library.files.length} items from ${updated.name}`);
+      onShowToast?.(`Synced ${library.files.length} items from ${updated.name}`);
       onClose();
     } catch (err) {
       setTestResult('failed');
@@ -315,7 +314,7 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
                     {account.provider === 'Google Drive' && 'Connected via Google Cloud OAuth 2.0 with Drive Rest API v3 integration.'}
                     {account.provider === 'Dropbox' && 'Connected via Dropbox Studio App Gateway with realtime webhook event listening.'}
                     {account.provider === 'OneDrive' && 'Connected via Microsoft Graph Drive API with multi-tenant Azure AD security.'}
-                    {account.provider === 'MEGA Drive' && 'Connected via MEGA zero-knowledge authenticated cryptographic session gateway.'}
+                    {account.provider === 'MEGA Drive' && 'MEGA is not supported yet. CloudBreak cannot sign in to MEGA or read its encrypted files.'}
                   </p>
                 </div>
               </div>
@@ -378,6 +377,13 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
                 />
               </div>
 
+              {account.provider === 'MEGA Drive' ? (
+                <div className="p-3.5 rounded-xl bg-amber-500/5 border border-amber-500/30 text-[11px] text-amber-100/90 leading-relaxed">
+                  MEGA is not supported yet, so this entry is not connected to MEGA. Signing in and reading MEGA's encrypted files needs MEGA's own client code,
+                  which CloudBreak does not include. Disconnect to remove it.
+                </div>
+              ) : (
+              <>
               {/* Provider Endpoint / WebDAV URL */}
               <div>
                 <label htmlFor="CloudProviderIntegrationModal-field-3" className="text-xs font-medium text-neutral-300 block mb-1.5">
@@ -391,16 +397,16 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
                 />
               </div>
 
-              {(account.provider === 'Nextcloud' || account.provider === 'MEGA Drive') && (
+              {account.provider === 'Nextcloud' && (
                 <div>
                   <label htmlFor="CloudProviderIntegrationModal-field-4" className="text-xs font-medium text-neutral-300 block mb-1.5">
-                    {account.provider === 'MEGA Drive' ? 'MEGA Email' : 'WebDAV Username'}
+                    WebDAV Username
                   </label>
                   <input id="CloudProviderIntegrationModal-field-4"
                     type="text"
                     value={username}
                     onChange={e => setUsername(e.target.value)}
-                    placeholder={account.provider === 'MEGA Drive' ? 'you@example.com' : 'username'}
+                    placeholder="username"
                     className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-sky-500 font-sans"
                   />
                 </div>
@@ -412,8 +418,6 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
                   <label className="text-xs font-medium text-neutral-300 block mb-1.5">
                     {account.provider === 'Nextcloud'
                       ? 'App Password'
-                      : account.provider === 'MEGA Drive'
-                      ? 'Password'
                       : 'Access token (fallback, cannot be renewed)'}
                   </label>
                   <div className="relative">
@@ -468,6 +472,8 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
                   </p>
                 )}
               </div>
+              </>
+              )}
             </div>
           )}
 

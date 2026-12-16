@@ -67,6 +67,50 @@ that it issues for Desktop clients in the token request, and it is not a real se
 3. API permissions → Microsoft Graph, delegated: `Files.ReadWrite`, `User.Read`, `offline_access`.
 4. Set `CLOUDBREAK_ONEDRIVE_CLIENT_ID` (the application/client ID). No secret is needed.
 
+## Files: upload, download, folders, rename, delete
+
+Available for Google Drive, Dropbox, OneDrive and Nextcloud once the account is connected. Progress for uploads and
+downloads shows in the transfer tray (bottom right), with Cancel.
+
+| Action | Google Drive | Dropbox | OneDrive | Nextcloud (WebDAV) |
+| --- | --- | --- | --- | --- |
+| Upload | resumable session, 3.75 MiB chunks | single request up to 3.75 MiB, otherwise upload session | upload session, 3.75 MiB chunks | PUT up to 8 MiB, otherwise chunked upload (`/dav/uploads`) |
+| Download | `alt=media`; Docs, Sheets, Slides export as docx, xlsx, pptx | `files/download` | `/items/{id}/content` (redirect followed) | GET |
+| New folder | `files` create | `create_folder_v2` | `children` create | `MKCOL` |
+| Rename | `PATCH name` | `move_v2` | `PATCH name` | `MOVE` |
+| Delete | `trashed: true` (Drive trash) | `delete_v2` (Deleted files) | `DELETE` (recycle bin) | `DELETE` (trash bin when the Deleted files app is on) |
+
+How it works: the webview reads a file a few MiB at a time and hands each chunk to Rust (`cloud_http_chunk`, raw
+bytes, no base64), so a large file is never held whole in memory. Downloads stream to the app's temp media folder
+(`cloud_http_download`) and then go through the normal save dialog. A failed chunk retries up to three times.
+Rename and delete of folders re-list the account afterwards, because paths change.
+
+Not covered: moving files between folders, resuming an interrupted upload after the app quits, a lazy per-folder
+listing (the first sync reads up to 1000 entries), and Google shared drives beyond what `files.list` returns.
+
+### Vault encryption
+
+When the vault is unlocked, an upload is encrypted first and stored as `name.cbenc` in a self-describing container
+(`CBCLOUD1`, salt, nonce, AES-256-GCM ciphertext, see `src/utils/cloudVault.ts`). Downloading a `.cbenc` file
+decrypts it again while the vault is unlocked. The vault encrypts at most 32 MB in the app. A larger file asks
+before it is uploaded unencrypted. A file is never silently uploaded in plain text while the vault is unlocked.
+Local files use the separate streaming format (`CBSTRM01`); uploading those is not wired up.
+
+## MEGA
+
+MEGA is **not supported**. The Connect dialog lists it as "Not supported yet" and cannot select it. The previous code
+only sent a pre-login request and showed a placeholder "Cloud Drive" folder, which made MEGA look connected.
+That is removed, and a MEGA login saved by an older version is deleted from the keychain at launch.
+
+Why: MEGA has no OAuth. Signing in means deriving the account key from the password on the client (PBKDF2 for
+newer accounts, a legacy scheme for old ones), handling 2FA, and then decrypting every file name and every file with
+per-node keys. `megajs` (MIT, about 1 MB) does this, but it talks to MEGA's API and storage servers itself, outside
+`cloud_http`, so the webview CSP blocks it and the host allowlist would not cover it. Routing it through Rust means
+patching its transport and allowing wildcard storage hosts. None of it can be tested here without a real MEGA
+account, and a half-working client that holds the user's MEGA password is worse than none.
+To add it later: bring the crypto into Rust or patch `megajs` to use `cloud_http`, add the MEGA hosts to
+`cloud_hosts.rs`, and add an adapter beside the others.
+
 ## Network allowlist
 
 Every cloud request goes through the `cloud_http` command (the webview CSP blocks direct network access).
