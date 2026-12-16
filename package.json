@@ -1,7 +1,7 @@
 {
   "name": "cloudbreak-files",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.7",
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
+    "version:check": "node scripts/version.mjs --check",
     "test:a11y": "tsx scripts/a11y-browser-check.mts",
     "test:crypto": "cargo test --manifest-path src-tauri/Cargo.toml -- crypto::tests vault_keyring::tests vault_store::tests && tsx scripts/cross-crypto-roundtrip.mts",
     "test:crypto:interop": "tsx scripts/cross-crypto-roundtrip.mts",

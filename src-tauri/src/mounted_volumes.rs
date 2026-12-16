@@ -2,6 +2,7 @@
 
 use serde::Serialize;
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+#[cfg(target_os = "macos")]
 use std::path::Path;
 use std::time::Duration;
 
@@ -188,7 +189,7 @@ pub fn parse_host(address: &str) -> Option<String> {
         .nth(1)
         .unwrap_or(trimmed)
         .trim_start_matches('/');
-    let host_part = without_scheme.split('/').next()?.split('@').last()?;
+    let host_part = without_scheme.split('/').next()?.split('@').next_back()?;
     let host = host_part.split(':').next()?.trim();
     if host.is_empty() {
         None
@@ -209,7 +210,7 @@ fn parse_port(address: &str) -> Option<u16> {
     let trimmed = address.trim();
     let without_scheme = trimmed.split("://").nth(1).unwrap_or(trimmed);
     let host_part = without_scheme.split('/').next()?;
-    let after_at = host_part.split('@').last()?;
+    let after_at = host_part.split('@').next_back()?;
     let parts: Vec<&str> = after_at.split(':').collect();
     if parts.len() >= 2 {
         parts.last()?.parse().ok()

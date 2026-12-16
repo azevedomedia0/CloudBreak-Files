@@ -42,6 +42,11 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Tag matches the app version
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: node scripts/version.mjs --check "$GITHUB_REF_NAME"
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.rust_targets }}
@@ -145,6 +150,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
+
+      - name: Tag matches the app version
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: node scripts/version.mjs --check "$GITHUB_REF_NAME"
 
       - uses: dtolnay/rust-toolchain@stable
 

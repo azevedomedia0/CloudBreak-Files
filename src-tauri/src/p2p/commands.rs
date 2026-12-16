@@ -71,7 +71,7 @@ pub async fn p2p_get_identity(app: AppHandle, display_name: Option<String>) -> R
 
 fn p2p_get_identity_blocking(app: &AppHandle, state: &P2pState, display_name: Option<String>) -> Result<IdentityInfo, String> {
     let name = display_name.unwrap_or_else(|| "Cloudbreak User".into());
-    let id = ensure_identity(&app, &state, &name)?;
+    let id = ensure_identity(app, state, &name)?;
     Ok(IdentityInfo {
         peer_id: id.peer_id.clone(),
         public_key_hex: id.public_key_hex.clone(),
@@ -437,8 +437,8 @@ pub async fn p2p_export_invite(app: AppHandle, library_id: String) -> Result<Str
 }
 
 fn p2p_export_invite_blocking(app: &AppHandle, state: &P2pState, library_id: String) -> Result<String, String> {
-    let data = app_data_dir(&app)?;
-    let _ = ensure_identity(&app, &state, "Cloudbreak User")?;
+    let data = app_data_dir(app)?;
+    let _ = ensure_identity(app, state, "Cloudbreak User")?;
     let index = LibraryIndex::load(&data).map_err(|e| e.to_string())?;
     let rec = index
         .get(&library_id)
@@ -454,7 +454,7 @@ pub async fn p2p_list_libraries(app: AppHandle) -> Result<Vec<LibraryRecord>, St
 }
 
 fn p2p_list_libraries_blocking(app: &AppHandle, _state: &P2pState) -> Result<Vec<LibraryRecord>, String> {
-    let data = app_data_dir(&app)?;
+    let data = app_data_dir(app)?;
     let index = LibraryIndex::load(&data).map_err(|e| e.to_string())?;
     Ok(index.libraries)
 }
@@ -504,8 +504,8 @@ pub async fn p2p_read_file(app: AppHandle, library_id: String, file_id: String) 
 }
 
 fn p2p_read_file_blocking(app: &AppHandle, state: &P2pState, library_id: String, file_id: String) -> Result<DecryptedFileResult, String> {
-    let identity = ensure_identity(&app, &state, "Cloudbreak User")?;
-    let data = app_data_dir(&app)?;
+    let identity = ensure_identity(app, state, "Cloudbreak User")?;
+    let data = app_data_dir(app)?;
     let index = LibraryIndex::load(&data).map_err(|e| e.to_string())?;
     let rec = index
         .get(&library_id)
@@ -553,8 +553,8 @@ pub async fn p2p_stream_chunk(app: AppHandle, library_id: String, file_id: Strin
 }
 
 fn p2p_stream_chunk_blocking(app: &AppHandle, state: &P2pState, library_id: String, file_id: String, chunk_index: u32) -> Result<StreamChunkResult, String> {
-    let identity = ensure_identity(&app, &state, "Cloudbreak User")?;
-    let data = app_data_dir(&app)?;
+    let identity = ensure_identity(app, state, "Cloudbreak User")?;
+    let data = app_data_dir(app)?;
     let index = LibraryIndex::load(&data).map_err(|e| e.to_string())?;
     let rec = index
         .get(&library_id)
@@ -592,8 +592,8 @@ pub async fn p2p_fetch_manifest(app: AppHandle, library_id: String) -> Result<Li
 }
 
 fn p2p_fetch_manifest_blocking(app: &AppHandle, state: &P2pState, library_id: String) -> Result<LibraryManifest, String> {
-    let _ = ensure_identity(&app, &state, "Cloudbreak User")?;
-    let data = app_data_dir(&app)?;
+    let _ = ensure_identity(app, state, "Cloudbreak User")?;
+    let data = app_data_dir(app)?;
     let dir = library_dir(&data, &library_id);
     let (manifest, _) = LibraryManifest::load_local(&dir).map_err(|e| e.to_string())?;
     Ok(manifest)
@@ -616,8 +616,8 @@ pub async fn p2p_materialize_file(app: AppHandle, library_id: String, file_id: S
 }
 
 fn p2p_materialize_file_blocking(app: &AppHandle, state: &P2pState, library_id: String, file_id: String) -> Result<MaterializeFileResult, String> {
-    let identity = ensure_identity(&app, &state, "Cloudbreak User")?;
-    let data = app_data_dir(&app)?;
+    let identity = ensure_identity(app, state, "Cloudbreak User")?;
+    let data = app_data_dir(app)?;
     let index = LibraryIndex::load(&data).map_err(|e| e.to_string())?;
     let rec = index
         .get(&library_id)
@@ -632,7 +632,7 @@ fn p2p_materialize_file_blocking(app: &AppHandle, state: &P2pState, library_id: 
         .find(|f| f.file_id == file_id)
         .ok_or_else(|| "file not in manifest".to_string())?;
     let store = ChunkStore::open(dir).map_err(|e| e.to_string())?;
-    let temp = crate::commands::media_temp_dir(&app)?;
+    let temp = crate::commands::media_temp_dir(app)?;
     let safe_name = entry
         .name
         .chars()
