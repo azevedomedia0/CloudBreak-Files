@@ -113,11 +113,20 @@ To add it later: bring the crypto into Rust or patch `megajs` to use `cloud_http
 
 ## Network allowlist
 
-Every cloud request goes through the `cloud_http` command (the webview CSP blocks direct network access).
-`src-tauri/src/cloud_hosts.rs` is the only list of reachable hosts:
+Every cloud request goes through the `cloud_http` command (the webview CSP blocks direct network access), and
+the OAuth, upload and download commands (`cloud_oauth.rs`, `cloud_transfer.rs`) reuse its checks.
+`PROVIDER_API_SUFFIXES` and `PROVIDER_REDIRECT_SUFFIXES` in `src-tauri/src/cloud_http.rs` are the only lists of
+reachable hosts. Add a host there and nowhere else:
 
-- Requests must use https. Embedded credentials, loopback, private and link-local addresses are refused.
-- `PROVIDER_HOSTS` lists the OAuth, API, upload and download hosts of each provider. Add a host there and nowhere else.
-- Redirects are checked hop by hop against the same list.
-- Nextcloud servers are self-hosted. A host is allowed after the user connects or tests it
-  (`cloud_approve_host`), or when it matches the endpoint of a saved Nextcloud account.
+- Requests must use https and a host name (no IP literals, no embedded credentials). Hosts that resolve to loopback,
+  private, link-local or other special addresses are refused at connect time.
+- `PROVIDER_API_SUFFIXES` holds the first-hop hosts: the OAuth sign-in and token endpoints, the API hosts, and the
+  OneDrive upload-session hosts (`sharepoint.com`, `onedrive.com`, `1drv.com`), because a chunk is a direct PUT to
+  that pre-authenticated URL. `PROVIDER_REDIRECT_SUFFIXES` holds download CDNs that are only valid as a redirect.
+- Redirects are checked hop by hop.
+- Nextcloud servers are self-hosted. A host is allowed only after the user approves it in a native dialog
+  (`cloud_approve_host`); the approval is stored in `cloud_hosts.json`.
+- Request bodies (including upload chunks) and JSON replies are capped at 32 MB. Streamed downloads go to a file in
+  the temp media folder and are not size-capped.
+- For a request that names an `accountId`, Rust picks the `Authorization` header from the keychain and ignores any
+  `Authorization` header the webview sent.
