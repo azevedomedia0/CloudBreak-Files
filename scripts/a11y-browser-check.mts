@@ -125,6 +125,14 @@ await page.addStyleTag({
   content: '[style*="radial-gradient"] { background: #242426 !important; } .macos-window, .bg-gradient-to-tr { background-image: none; }',
 });
 
+console.log('Welcome dialog (first run)');
+await page.waitForSelector('[role="dialog"][aria-labelledby]');
+check(await focusInside('[role="dialog"]'), 'focus starts inside the welcome dialog');
+await axe('welcome dialog');
+await page.keyboard.press('Escape');
+await page.waitForSelector('[role="dialog"]', { state: 'detached' });
+check(true, 'Escape skips the welcome dialog');
+
 console.log('Empty state');
 await axe('empty state');
 

@@ -20,6 +20,8 @@ import { prepareDocumentBodyForOpen } from '../utils/contentSafety';
 import { rustBridge } from '../services/rustBridge';
 import { dataUrlToBytes, localFs } from '../services/localFsBridge';
 import { logWarn } from '../utils/logger';
+import { isCancelled } from '../services/jobBridge';
+import type { TaskProgressInfo } from '../components/TaskProgress';
 
 interface Options {
   files: FileItem[];
@@ -76,6 +78,7 @@ export function useFileActions({
   isVaultUnlocked = false,
 }: Options) {
   const [isDraggingOver, setIsDraggingOver] = useState<boolean>(false);
+  const [task, setTask] = useState<TaskProgressInfo | null>(null);
   const [clipboardFileIds, setClipboardFileIds] = useState<string[]>([]);
 
   // Photo Version Save
@@ -143,7 +146,7 @@ export function useFileActions({
   const handleSaveTrimmedVideo = (newFile: FileItem) => {
     setFiles(prev => [newFile, ...prev]);
     setSelectedFileId(newFile.id);
-    showToast(`Added ${newFile.name} to storage bucket`);
+    showToast(`Added ${newFile.name}`);
   };
 
   // Encrypt / decrypt with the vault session key (held in Rust, not JS).
@@ -186,11 +189,22 @@ export function useFileActions({
         return;
       }
       showToast(`Encrypting ${targetFile.name}…`);
-      const encrypted = await encryptFileItem(targetFile);
+      const controller = new AbortController();
+      const label = `Encrypting ${targetFile.name}`;
+      setTask({ label, percent: null, onCancel: () => controller.abort() });
+      let encrypted: FileItem;
+      try {
+        encrypted = await encryptFileItem(targetFile, {
+          signal: controller.signal,
+          onProgress: percent => setTask({ label, percent, onCancel: () => controller.abort() }),
+        });
+      } finally {
+        setTask(null);
+      }
       setFiles(prev => prev.map(f => (f.id === targetFile.id ? encrypted : f)));
       showToast(`Encrypted ${targetFile.name} with AES-256-GCM`);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err));
+      showToast(isCancelled(err) ? `Cancelled. ${targetFile.name} was not changed.` : err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -634,6 +648,7 @@ export function useFileActions({
 
   return {
     isDraggingOver,
+    task,
     handleSavePhotoVersion,
     handleSaveDocument,
     handleSaveTrimmedVideo,

@@ -85,6 +85,30 @@ jobs:
       - name: Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
+  # The Linux job never compiles the macOS-only code (permission prompts, trash, Spotlight, volumes).
+  rust-macos:
+    name: Rust (macOS compile check)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: cargo check
+        run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets
+
+      # Not blocking: macOS-only code has never been linted.
+      - name: Clippy (macOS)
+        continue-on-error: true
+        run: |
+          rustup component add clippy
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
   rust-audit:
     name: Rust dependency audit
     runs-on: ubuntu-latest

@@ -5,6 +5,7 @@
 
 import { EncryptionInfo, FileItem } from '../types';
 import { rustBridge, RustEncryptedAsset } from '../services/rustBridge';
+import type { JobOptions } from '../services/jobBridge';
 import { localFs } from '../services/localFsBridge';
 import { isTauri } from '@tauri-apps/api/core';
 
@@ -91,9 +92,9 @@ function shouldStreamEncrypt(file: FileItem): boolean {
  * (or a streaming `.cbenc` beside a local file for large desktop files).
  * Caller must ensure the vault is unlocked.
  */
-export async function encryptFileItem(file: FileItem): Promise<FileItem> {
+export async function encryptFileItem(file: FileItem, job?: JobOptions): Promise<FileItem> {
   if (shouldStreamEncrypt(file) && file.localPath) {
-    const result = await rustBridge.encryptSessionFile(file.localPath);
+    const result = await rustBridge.encryptSessionFile(file.localPath, undefined, job);
     revokeIfBlob(file.url);
     if (file.thumbnailUrl && file.thumbnailUrl !== file.url) {
       revokeIfBlob(file.thumbnailUrl);

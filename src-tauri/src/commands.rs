@@ -1,4 +1,5 @@
 use crate::blocking;
+use crate::jobs::{emit_progress, Jobs, PercentSteps};
 use crate::crypto::{
     self, EncryptedAsset, StreamEncryptResult, KEY_LEN, MAX_SESSION_BYTES,
 };
@@ -168,6 +169,9 @@ pub struct SessionEncryptFileRequest {
     pub path: String,
     /// Optional output path; default is `<path>.cbenc` beside the source.
     pub output_path: Option<String>,
+    /// Lets the web view show progress (`job-progress` events) and cancel with `job_cancel`.
+    #[serde(default)]
+    pub job_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -198,7 +202,21 @@ pub async fn encrypt_session_file(
             );
             local_fs::resolve_in_roots(&rootsnap, &src.with_file_name(name))?
         };
-        crypto::encrypt_file_stream(&src, &dst, &key).map_err(|e| e.to_string())
+        let jobs = app.state::<Jobs>();
+        let Some(job_id) = req.job_id.as_deref() else {
+            return crypto::encrypt_file_stream(&src, &dst, &key).map_err(|e| e.to_string());
+        };
+        let guard = jobs.start(job_id);
+        let mut steps = PercentSteps::new();
+        crypto::encrypt_file_stream_progress(&src, &dst, &key, &mut |done, total| {
+            if total > 0 {
+                if let Some(percent) = steps.step(done as f64 * 100.0 / total as f64) {
+                    emit_progress(&app, job_id, percent);
+                }
+            }
+            !guard.is_cancelled()
+        })
+        .map_err(|e| e.to_string())
     })
     .await
 }
@@ -408,7 +426,18 @@ pub async fn trim_video_stream(
         })?;
         req.input_path = input.to_string_lossy().into_owned();
         req.output_path = in_media_temp(&app, &req.output_path)?.to_string_lossy().into_owned();
-        media::trim_video_stream(&req).map_err(|e| e.to_string())
+        let Some(job_id) = req.job_id.clone() else {
+            return media::trim_video_stream(&req).map_err(|e| e.to_string());
+        };
+        let jobs = app.state::<Jobs>();
+        let guard = jobs.start(&job_id);
+        let mut steps = PercentSteps::new();
+        media::trim_video_stream_with(&req, &|| guard.is_cancelled(), &mut |percent| {
+            if let Some(percent) = steps.step(percent) {
+                emit_progress(&app, &job_id, percent);
+            }
+        })
+        .map_err(|e| e.to_string())
     })
     .await
 }

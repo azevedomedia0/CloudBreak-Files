@@ -11,6 +11,7 @@
  */
 
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { withJob, type JobOptions } from './jobBridge';
 import {
   isKeyring,
   keepReplacedBrowserVault,
@@ -255,14 +256,19 @@ class RustBridgeService {
   public async encryptSessionFile(
     path: string,
     outputPath?: string,
+    job?: JobOptions,
   ): Promise<RustStreamEncryptResult> {
     const invoke = this.getInvoke();
     if (!invoke) {
       throw new Error('Streaming file encryption requires the desktop app');
     }
-    return (await invoke('encrypt_session_file', {
-      req: { path, outputPath: outputPath ?? null },
-    })) as RustStreamEncryptResult;
+    return withJob(
+      jobId =>
+        invoke('encrypt_session_file', {
+          req: { path, outputPath: outputPath ?? null, jobId },
+        }) as Promise<RustStreamEncryptResult>,
+      job,
+    );
   }
 
   /** Stream-decrypt a CBSTRM02 (or legacy CBSTRM01) vault file to an allowed local path (desktop). */

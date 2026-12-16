@@ -599,6 +599,13 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                 </select>
               </PrefRow>
 
+              <PrefRow
+                title="Lock when hidden or asleep"
+                description="Also lock the vault as soon as the window is hidden or the computer wakes from sleep"
+              >
+                <Toggle on={prefs.lockOnHide} onChange={() => patchPrefs('lockOnHide', !prefs.lockOnHide)} />
+              </PrefRow>
+
               {terminalOn !== null && (
                 <PrefRow
                   title="System terminal (advanced)"

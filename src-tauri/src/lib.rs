@@ -5,11 +5,13 @@ pub mod commands;
 pub mod credentials_store;
 pub mod crypto;
 pub mod vault_keyring;
+pub mod jobs;
 pub mod local_fs;
 pub mod macos_full_disk_access;
 #[cfg(target_os = "macos")]
 pub mod macos_local_network;
 pub mod mounted_volumes;
+pub mod onboarding;
 pub mod media;
 pub mod preview;
 pub mod p2p;
@@ -39,6 +41,7 @@ pub fn run() {
             vault: Mutex::new(VaultState::default()),
         })
         .manage(P2pState::default())
+        .manage(jobs::Jobs::default())
         .manage(TerminalState::default())
         .manage(cloud_http::CloudHosts::default())
         .manage(LocalRoots::default())
@@ -59,47 +62,17 @@ pub fn run() {
                     });
                 });
             }
-            // macOS privacy: Local Network, Files and Folders prompts, then Full Disk Access Settings.
-            // Delay past first paint so TCC dialogs do not compete with window show.
-            #[cfg(target_os = "macos")]
-            {
-                let handle = app.handle().clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(1500));
-                    let data_dir = handle.path().app_data_dir().ok();
-                    let write_marker = |name: &str| {
-                        if let Some(dir) = &data_dir {
-                            let _ = std::fs::create_dir_all(dir);
-                            let _ = std::fs::write(dir.join(name), b"1");
-                        }
-                    };
-                    let has_marker = |name: &str| -> bool {
-                        data_dir.as_ref().map(|d| d.join(name).exists()).unwrap_or(false)
-                    };
-
-                    // Files and Folders: Desktop, Documents, Downloads, Movies, Photos, Applications.
-                    if !has_marker("files_folders_nudged.flag") {
-                        macos_full_disk_access::nudge_files_and_folders_prompts();
-                        write_marker("files_folders_nudged.flag");
-                    }
-
-                    macos_local_network::request_access();
-                    // Short-lived helpers can miss the Local Network alert; linger briefly.
-                    std::thread::sleep(std::time::Duration::from_secs(2));
-
-                    // Full Disk Access has no system dialog — open Settings once per install if missing.
-                    if !macos_full_disk_access::has_full_disk_access()
-                        && !has_marker("fda_settings_opened.flag")
-                    {
-                        let _ = macos_full_disk_access::open_settings();
-                        write_marker("fda_settings_opened.flag");
-                    }
-                });
+            // The macOS permission prompts wait for the welcome screen; returning users get them at launch.
+            if onboarding::is_done(app.handle()) {
+                onboarding::start_permission_nudges(app.handle().clone());
             }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             crash_log::reveal_logs,
+            jobs::job_cancel,
+            onboarding::onboarding_status,
+            onboarding::onboarding_complete,
             commands::encrypt_data,
             commands::decrypt_data,
             commands::encrypt_session_data,

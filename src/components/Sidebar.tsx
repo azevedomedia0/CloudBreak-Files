@@ -34,6 +34,8 @@ interface SidebarProps {
   userProfile?: { name: string; email: string; avatarUrl?: string };
   onOpenShareModal: (library: SharedLibrary) => void;
   isVaultUnlocked: boolean;
+  /** When the idle timer will lock the vault (ms since epoch), or null. */
+  autoLockAt?: number | null;
   width?: number;
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
@@ -79,6 +81,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   },
   onOpenShareModal,
   isVaultUnlocked,
+  autoLockAt = null,
   width = 240,
   isCollapsed = false,
   onToggleCollapse,
@@ -141,6 +144,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         onSelectSource={onSelectFavoriteSource ?? (() => {})}
         onAddFavorite={onAddFavorite}
         customFavorites={customFavorites}
+        isVaultUnlocked={isVaultUnlocked}
+        autoLockAt={autoLockAt}
         collapsed={collapsed}
         toggleSection={toggleSection}
       />

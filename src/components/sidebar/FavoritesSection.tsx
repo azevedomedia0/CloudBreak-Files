@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Star, Plus, ChevronDown, Folder, Server, HardDrive } from '@/src/icons';
 import { CloudProviderId, FavoriteShortcut } from '../../types';
 import { SidebarSectionKey } from './sectionKey';
 import { PrivateVaultIcon } from './PrivateVaultIcon';
+import { formatCountdown } from '../../utils/autoLock';
 
 export interface FavoritesSectionProps {
   selectedAccountId: CloudProviderId;
@@ -15,8 +16,23 @@ export interface FavoritesSectionProps {
   onSelectSource: (sourceId: string) => void;
   onAddFavorite?: () => void;
   customFavorites: FavoriteShortcut[];
+  isVaultUnlocked?: boolean;
+  /** When the idle timer will lock the vault (ms since epoch), or null. */
+  autoLockAt?: number | null;
   collapsed: Partial<Record<SidebarSectionKey, boolean>>;
   toggleSection: (section: SidebarSectionKey) => void;
+}
+
+/** Ticks once a second while the vault is unlocked with an auto-lock deadline. */
+function useCountdown(deadline: number | null): number | null {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (deadline == null) return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [deadline]);
+  return deadline == null ? null : Math.max(0, deadline - now);
 }
 
 function favoriteIcon(kind: FavoriteShortcut['kind']) {
@@ -24,6 +40,21 @@ function favoriteIcon(kind: FavoriteShortcut['kind']) {
   if (kind === 'device') return <HardDrive className="w-3.5 h-3.5 text-emerald-400/90 shrink-0" />;
   return <Folder className="w-3.5 h-3.5 text-sky-400/90 shrink-0" />;
 }
+
+const VaultStatus: React.FC<{ isVaultUnlocked: boolean; autoLockAt: number | null }> = ({ isVaultUnlocked, autoLockAt }) => {
+  const remaining = useCountdown(isVaultUnlocked ? autoLockAt : null);
+  if (!isVaultUnlocked) {
+    return <span className="text-[10px] text-neutral-500 shrink-0">Locked</span>;
+  }
+  return (
+    <span
+      className="text-[10px] text-emerald-300/80 shrink-0 tabular-nums"
+      title={remaining == null ? 'Unlocked. Auto-lock is off.' : 'Unlocked. Locks automatically when idle.'}
+    >
+      {remaining == null ? 'Unlocked' : `Locks in ${formatCountdown(remaining)}`}
+    </span>
+  );
+};
 
 export const FavoritesSection: React.FC<FavoritesSectionProps> = ({
   selectedAccountId,
@@ -36,6 +67,8 @@ export const FavoritesSection: React.FC<FavoritesSectionProps> = ({
   onSelectSource,
   onAddFavorite,
   customFavorites,
+  isVaultUnlocked = false,
+  autoLockAt = null,
   collapsed,
   toggleSection,
 }) => (
@@ -98,6 +131,7 @@ export const FavoritesSection: React.FC<FavoritesSectionProps> = ({
             <PrivateVaultIcon className="w-4 h-4 text-emerald-400 shrink-0" title="Private Vault" />
             <span className="truncate">Private Vault</span>
           </div>
+          <VaultStatus isVaultUnlocked={isVaultUnlocked} autoLockAt={autoLockAt} />
         </button>
 
         {customFavorites.map(fav => {

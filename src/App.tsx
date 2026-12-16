@@ -13,6 +13,10 @@ import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
 import { useNativeAppMenu } from './hooks/useNativeAppMenu';
 import { useFileActions } from './hooks/useFileActions';
 import { useVault } from './hooks/useVault';
+import { Onboarding } from './components/Onboarding';
+import { TaskProgress } from './components/TaskProgress';
+import { onboardingBridge } from './services/onboardingBridge';
+import { decideOnboarding } from './utils/onboarding';
 import { useP2pLibraries } from './hooks/useP2pLibraries';
 import { useCloudAccounts } from './hooks/useCloudAccounts';
 import { useNotifications } from './hooks/useNotifications';
@@ -121,6 +125,7 @@ export default function App() {
   const [isProfileSettingsOpen, setIsProfileSettingsOpen] = useState<boolean>(false);
   const [userProfile, setUserProfileState] = useState<UserProfile>(() => loadProfile());
   const [isAddAccountOpen, setIsAddAccountOpen] = useState<boolean>(false);
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
   const [integratingAccount, setIntegratingAccount] = useState<CloudAccount | null>(null);
   const [isInspectorOpen, setIsInspectorOpen] = useState(true);
   const [sidePanelMode, setSidePanelMode] = useState<'inspector' | 'terminal'>('inspector');
@@ -160,6 +165,7 @@ export default function App() {
 
   const {
     isVaultUnlocked,
+    autoLockAt,
     handleToggleVaultLock,
     vaultActions,
     pendingRecoveryKey,
@@ -238,6 +244,33 @@ export default function App() {
     setFolders, setFiles, setSelectedAccountId, setSelectedFolderId, setSelectedLibraryId,
     setSelectedSourceId, setSelectedFileId, setIsVaultSecurityOpen, showToast,
   });
+
+  // First run: a short welcome screen. People who already use the app are marked done without it.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const status = await onboardingBridge.status();
+        const decision = decideOnboarding({
+          done: status.done,
+          hasExistingData: status.hasExistingData,
+          hasSavedSettings: onboardingBridge.hasSavedSettings(),
+        });
+        if (cancelled) return;
+        if (decision === 'show') setShowOnboarding(true);
+        else if (decision === 'complete-silently') await onboardingBridge.complete();
+      } catch (err) {
+        logWarn('onboarding status', err);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  const finishOnboarding = (displayName: string) => {
+    setShowOnboarding(false);
+    if (displayName !== userProfile.name) setUserProfile({ ...userProfile, name: displayName });
+    void onboardingBridge.complete().catch(err => logWarn('onboarding complete', err));
+  };
 
   const selectedFolder = folders.find(f => f.id === selectedFolderId) || null;
   const selectedLibrary = sharedLibraries.find(lib => lib.id === selectedLibraryId) || null;
@@ -454,6 +487,7 @@ export default function App() {
 
   const {
     isDraggingOver,
+    task,
     handleSavePhotoVersion, handleSaveDocument, handleSaveTrimmedVideo, handleToggleEncrypt, handleDeleteFile,
     handleRenameFile, handleDuplicateFiles, handleCopyFileNames, handlePasteFiles,
     handleMoveFile, handleCompressFile, clipboardFileIds, handleToggleTag,
@@ -657,6 +691,7 @@ export default function App() {
       {isDraggingOver && <DropOverlay />}
 
       <Toast message={toastNotification} />
+      <TaskProgress task={task} />
 
       <input
         ref={uploadInputRef}
@@ -776,6 +811,7 @@ export default function App() {
                 userProfile={userProfile}
                 onOpenShareModal={lib => setSharingLibrary(lib)}
                 isVaultUnlocked={isVaultUnlocked}
+                autoLockAt={autoLockAt}
                 compact={appPreferences.compactSidebar}
                 width={sidebarWidth}
                 isCollapsed={isSidebarCollapsed}
@@ -1105,6 +1141,14 @@ export default function App() {
         handleDisconnectAccount={handleDisconnectAccount}
       />
 
+      {showOnboarding && (
+        <Onboarding
+          defaultName={userProfile.name}
+          onAddFolder={handleAddLocalFolderFromDisk}
+          onConnectAccount={() => setIsAddAccountOpen(true)}
+          onFinish={finishOnboarding}
+        />
+      )}
     </div>
   );
 }
