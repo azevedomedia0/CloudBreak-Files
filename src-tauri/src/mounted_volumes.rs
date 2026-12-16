@@ -295,23 +295,23 @@ fn eject_volume_at(_mount_point: &str) -> Result<(), String> {
 
 /// Names match `volumesBridge.ts` invoke strings (no `_cmd` suffix).
 #[tauri::command]
-pub fn list_sidebar_volumes() -> Vec<SidebarVolume> {
-    collect_sidebar_volumes()
+pub async fn list_sidebar_volumes() -> Result<Vec<SidebarVolume>, String> {
+    crate::blocking::run_infallible(collect_sidebar_volumes).await
 }
 
 #[tauri::command]
-pub fn probe_network_server(address: String, protocol: String) -> bool {
-    probe_network_server_addr(&address, &protocol, 2_000)
+pub async fn probe_network_server(address: String, protocol: String) -> Result<bool, String> {
+    crate::blocking::run_infallible(move || probe_network_server_addr(&address, &protocol, 2_000)).await
 }
 
 #[tauri::command]
-pub fn open_network_share(protocol: String, address: String) -> Result<(), String> {
-    open_network_share_addr(&protocol, &address)
+pub async fn open_network_share(protocol: String, address: String) -> Result<(), String> {
+    crate::blocking::run(move || open_network_share_addr(&protocol, &address)).await
 }
 
 #[tauri::command]
-pub fn eject_volume(mount_point: String) -> Result<(), String> {
-    eject_volume_at(&mount_point)
+pub async fn eject_volume(mount_point: String) -> Result<(), String> {
+    crate::blocking::run(move || eject_volume_at(&mount_point)).await
 }
 
 #[cfg(test)]

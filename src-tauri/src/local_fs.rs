@@ -5,6 +5,7 @@
 //! Symlinks are never followed while scanning, and a path is resolved before it is compared, so
 //! `..` segments and links cannot escape a picked folder.
 
+use crate::blocking;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -608,8 +609,8 @@ pub async fn local_pick_save_folder(app: AppHandle, state: State<'_, LocalRoots>
 
 /// Allow a folder path (e.g. a mounted volume) for browsing without using the picker.
 #[tauri::command]
-pub fn local_remember_folder(path: String, app: AppHandle, state: State<'_, LocalRoots>) -> Result<LocalFolder, String> {
-    add_root(&app, &state, PathBuf::from(path), true)
+pub async fn local_remember_folder(path: String, app: AppHandle) -> Result<LocalFolder, String> {
+    blocking::run(move || add_root(&app, &app.state::<LocalRoots>(), PathBuf::from(path), true)).await
 }
 
 /// Folders picked in earlier sessions that still exist.
@@ -642,7 +643,13 @@ fn standard_folder_candidates() -> Vec<(String, PathBuf)> {
 /// Returns each folder with its sidebar display name. Skips missing paths quietly.
 /// Persists `local_roots.json` once at the end when any new root was added.
 #[tauri::command]
-pub fn local_ensure_standard_folders(app: AppHandle, state: State<'_, LocalRoots>) -> Vec<LocalFolder> {
+pub async fn local_ensure_standard_folders(app: AppHandle) -> Result<Vec<LocalFolder>, String> {
+    blocking::run_infallible(move || ensure_standard_folders_blocking(&app)).await
+}
+
+fn ensure_standard_folders_blocking(app: &AppHandle) -> Vec<LocalFolder> {
+    let state = app.state::<LocalRoots>();
+    let state = &*state;
     // Re-touch protected locations so Files and Folders prompts can appear if still undetermined.
     #[cfg(target_os = "macos")]
     crate::macos_full_disk_access::nudge_files_and_folders_prompts();
@@ -717,71 +724,93 @@ pub fn local_ensure_standard_folders(app: AppHandle, state: State<'_, LocalRoots
 
 /// Stop tracking a folder. The files on disk are not touched.
 #[tauri::command]
-pub fn local_forget_folder(path: String, app: AppHandle, state: State<'_, LocalRoots>) -> Result<(), String> {
-    let target = fs::canonicalize(&path).unwrap_or_else(|_| PathBuf::from(&path));
-    let mut guard = state.roots.lock().map_err(|_| "Local folder list is unavailable".to_string())?;
-    guard.retain(|r| *r != target);
-    save_roots(&roots_file(&app)?, &guard)
+pub async fn local_forget_folder(path: String, app: AppHandle) -> Result<(), String> {
+    blocking::run(move || {
+        let state = app.state::<LocalRoots>();
+        let target = fs::canonicalize(&path).unwrap_or_else(|_| PathBuf::from(&path));
+        let mut guard = state.roots.lock().map_err(|_| "Local folder list is unavailable".to_string())?;
+        guard.retain(|r| *r != target);
+        save_roots(&roots_file(&app)?, &guard)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn local_scan_folder(path: String, state: State<'_, LocalRoots>) -> Result<LocalScan, String> {
-    let resolved = resolve_in_roots(&snapshot(&state), Path::new(&path))?;
-    if !resolved.is_dir() {
-        return Err("That is not a folder".into());
-    }
-    scan_dir(&resolved)
+pub async fn local_scan_folder(path: String, app: AppHandle) -> Result<LocalScan, String> {
+    blocking::run(move || {
+        let resolved = resolve_in_roots(&snapshot(&app.state::<LocalRoots>()), Path::new(&path))?;
+        if !resolved.is_dir() {
+            return Err("That is not a folder".into());
+        }
+        scan_dir(&resolved)
+    })
+    .await
 }
 
 /// Read a file as base64 (up to 64 MB). Large media should be loaded through the asset URL instead.
 #[tauri::command]
-pub fn local_read_file(path: String, state: State<'_, LocalRoots>) -> Result<String, String> {
-    let resolved = resolve_accessible(&state, Path::new(&path))?;
-    let meta = fs::metadata(&resolved).map_err(|e| format!("Could not read the file: {e}"))?;
-    if !meta.is_file() {
-        return Err("That is not a file".into());
-    }
-    if meta.len() > MAX_READ_BYTES {
-        return Err(format!("File is larger than {} MB", MAX_READ_BYTES / (1024 * 1024)));
-    }
-    let bytes = fs::read(&resolved).map_err(|e| format!("Could not read the file: {e}"))?;
-    Ok(B64.encode(bytes))
+pub async fn local_read_file(path: String, app: AppHandle) -> Result<String, String> {
+    blocking::run(move || {
+        let resolved = resolve_accessible(&app.state::<LocalRoots>(), Path::new(&path))?;
+        let meta = fs::metadata(&resolved).map_err(|e| format!("Could not read the file: {e}"))?;
+        if !meta.is_file() {
+            return Err("That is not a file".into());
+        }
+        if meta.len() > MAX_READ_BYTES {
+            return Err(format!("File is larger than {} MB", MAX_READ_BYTES / (1024 * 1024)));
+        }
+        let bytes = fs::read(&resolved).map_err(|e| format!("Could not read the file: {e}"))?;
+        Ok(B64.encode(bytes))
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn local_write_file(path: String, content_base64: String, state: State<'_, LocalRoots>) -> Result<LocalFileInfo, String> {
-    let resolved = resolve_in_roots(&snapshot(&state), Path::new(&path))?;
-    let bytes = B64.decode(content_base64.as_bytes()).map_err(|_| "Invalid file data".to_string())?;
-    if bytes.len() as u64 > MAX_READ_BYTES {
-        return Err(format!("File is larger than {} MB", MAX_READ_BYTES / (1024 * 1024)));
-    }
-    write_atomic(&resolved, &bytes)?;
-    info_for(&resolved)
+pub async fn local_write_file(path: String, content_base64: String, app: AppHandle) -> Result<LocalFileInfo, String> {
+    blocking::run(move || {
+        let resolved = resolve_in_roots(&snapshot(&app.state::<LocalRoots>()), Path::new(&path))?;
+        let bytes = B64.decode(content_base64.as_bytes()).map_err(|_| "Invalid file data".to_string())?;
+        if bytes.len() as u64 > MAX_READ_BYTES {
+            return Err(format!("File is larger than {} MB", MAX_READ_BYTES / (1024 * 1024)));
+        }
+        write_atomic(&resolved, &bytes)?;
+        info_for(&resolved)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn local_write_text(path: String, text: String, state: State<'_, LocalRoots>) -> Result<LocalFileInfo, String> {
-    let resolved = resolve_in_roots(&snapshot(&state), Path::new(&path))?;
-    write_atomic(&resolved, text.as_bytes())?;
-    info_for(&resolved)
+pub async fn local_write_text(path: String, text: String, app: AppHandle) -> Result<LocalFileInfo, String> {
+    blocking::run(move || {
+        let resolved = resolve_in_roots(&snapshot(&app.state::<LocalRoots>()), Path::new(&path))?;
+        write_atomic(&resolved, text.as_bytes())?;
+        info_for(&resolved)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn local_rename_file(path: String, new_name: String, state: State<'_, LocalRoots>) -> Result<LocalFileInfo, String> {
-    let resolved = resolve_in_roots(&snapshot(&state), Path::new(&path))?;
-    let renamed = rename_in_place(&resolved, &new_name)?;
-    info_for(&renamed)
+pub async fn local_rename_file(path: String, new_name: String, app: AppHandle) -> Result<LocalFileInfo, String> {
+    blocking::run(move || {
+        let resolved = resolve_in_roots(&snapshot(&app.state::<LocalRoots>()), Path::new(&path))?;
+        let renamed = rename_in_place(&resolved, &new_name)?;
+        info_for(&renamed)
+    })
+    .await
 }
 
 /// Move a file to the Trash. It can be restored from there.
 #[tauri::command]
-pub fn local_trash_file(path: String, state: State<'_, LocalRoots>) -> Result<(), String> {
-    let resolved = resolve_in_roots(&snapshot(&state), Path::new(&path))?;
-    let meta = fs::symlink_metadata(&resolved).map_err(|e| format!("Could not find the file: {e}"))?;
-    if !meta.is_file() {
-        return Err("Only files can be moved to the Trash from here".into());
-    }
-    move_to_trash(&resolved).map_err(|e| format!("Could not move the file to the Trash: {e}"))
+pub async fn local_trash_file(path: String, app: AppHandle) -> Result<(), String> {
+    blocking::run(move || {
+        let resolved = resolve_in_roots(&snapshot(&app.state::<LocalRoots>()), Path::new(&path))?;
+        let meta = fs::symlink_metadata(&resolved).map_err(|e| format!("Could not find the file: {e}"))?;
+        if !meta.is_file() {
+            return Err("Only files can be moved to the Trash from here".into());
+        }
+        move_to_trash(&resolved).map_err(|e| format!("Could not move the file to the Trash: {e}"))
+    })
+    .await
 }
 
 /// On macOS this uses the system file manager directly. The default (asking Finder) would need
@@ -811,13 +840,18 @@ pub async fn local_save_from_temp(
         .map_err(|_| "Media files must be in the app's temporary media folder".to_string())?;
     let name = valid_file_name(&file_name)?.to_string();
 
+    let roots = snapshot(&state);
     let dest = match folder {
         Some(dir) => {
-            let dir = resolve_in_roots(&snapshot(&state), Path::new(&dir))?;
-            if !dir.is_dir() {
-                return Err("That is not a folder".into());
-            }
-            unique_destination(&dir, &name)
+            let (dir, name) = (dir, name.clone());
+            blocking::run(move || {
+                let dir = resolve_in_roots(&roots, Path::new(&dir))?;
+                if !dir.is_dir() {
+                    return Err("That is not a folder".into());
+                }
+                Ok(unique_destination(&dir, &name))
+            })
+            .await?
         }
         None => {
             let dialog_app = app.clone();
@@ -830,8 +864,11 @@ pub async fn local_save_from_temp(
             picked.into_path().map_err(|e| e.to_string())?
         }
     };
-    copy_atomic(&src, &dest)?;
-    info_for(&dest).map(Some)
+    blocking::run(move || {
+        copy_atomic(&src, &dest)?;
+        info_for(&dest).map(Some)
+    })
+    .await
 }
 
 #[cfg(test)]

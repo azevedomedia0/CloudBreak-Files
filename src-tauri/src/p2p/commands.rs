@@ -65,11 +65,11 @@ pub struct IdentityInfo {
 }
 
 #[tauri::command]
-pub fn p2p_get_identity(
-    app: AppHandle,
-    state: State<'_, P2pState>,
-    display_name: Option<String>,
-) -> Result<IdentityInfo, String> {
+pub async fn p2p_get_identity(app: AppHandle, display_name: Option<String>) -> Result<IdentityInfo, String> {
+    crate::blocking::run(move || p2p_get_identity_blocking(&app, &app.state::<P2pState>(), display_name)).await
+}
+
+fn p2p_get_identity_blocking(app: &AppHandle, state: &P2pState, display_name: Option<String>) -> Result<IdentityInfo, String> {
     let name = display_name.unwrap_or_else(|| "Cloudbreak User".into());
     let id = ensure_identity(&app, &state, &name)?;
     Ok(IdentityInfo {
@@ -425,11 +425,11 @@ pub async fn p2p_accept_invite(
 }
 
 #[tauri::command]
-pub fn p2p_export_invite(
-    app: AppHandle,
-    state: State<'_, P2pState>,
-    library_id: String,
-) -> Result<String, String> {
+pub async fn p2p_export_invite(app: AppHandle, library_id: String) -> Result<String, String> {
+    crate::blocking::run(move || p2p_export_invite_blocking(&app, &app.state::<P2pState>(), library_id)).await
+}
+
+fn p2p_export_invite_blocking(app: &AppHandle, state: &P2pState, library_id: String) -> Result<String, String> {
     let data = app_data_dir(&app)?;
     let _ = ensure_identity(&app, &state, "Cloudbreak User")?;
     let index = LibraryIndex::load(&data).map_err(|e| e.to_string())?;
@@ -442,7 +442,11 @@ pub fn p2p_export_invite(
 }
 
 #[tauri::command]
-pub fn p2p_list_libraries(app: AppHandle) -> Result<Vec<LibraryRecord>, String> {
+pub async fn p2p_list_libraries(app: AppHandle) -> Result<Vec<LibraryRecord>, String> {
+    crate::blocking::run(move || p2p_list_libraries_blocking(&app, &app.state::<P2pState>())).await
+}
+
+fn p2p_list_libraries_blocking(app: &AppHandle, _state: &P2pState) -> Result<Vec<LibraryRecord>, String> {
     let data = app_data_dir(&app)?;
     let index = LibraryIndex::load(&data).map_err(|e| e.to_string())?;
     Ok(index.libraries)
@@ -488,12 +492,11 @@ pub struct DecryptedFileResult {
 }
 
 #[tauri::command]
-pub fn p2p_read_file(
-    app: AppHandle,
-    state: State<'_, P2pState>,
-    library_id: String,
-    file_id: String,
-) -> Result<DecryptedFileResult, String> {
+pub async fn p2p_read_file(app: AppHandle, library_id: String, file_id: String) -> Result<DecryptedFileResult, String> {
+    crate::blocking::run(move || p2p_read_file_blocking(&app, &app.state::<P2pState>(), library_id, file_id)).await
+}
+
+fn p2p_read_file_blocking(app: &AppHandle, state: &P2pState, library_id: String, file_id: String) -> Result<DecryptedFileResult, String> {
     let identity = ensure_identity(&app, &state, "Cloudbreak User")?;
     let data = app_data_dir(&app)?;
     let index = LibraryIndex::load(&data).map_err(|e| e.to_string())?;
@@ -538,13 +541,11 @@ pub struct StreamChunkResult {
 }
 
 #[tauri::command]
-pub fn p2p_stream_chunk(
-    app: AppHandle,
-    state: State<'_, P2pState>,
-    library_id: String,
-    file_id: String,
-    chunk_index: u32,
-) -> Result<StreamChunkResult, String> {
+pub async fn p2p_stream_chunk(app: AppHandle, library_id: String, file_id: String, chunk_index: u32) -> Result<StreamChunkResult, String> {
+    crate::blocking::run(move || p2p_stream_chunk_blocking(&app, &app.state::<P2pState>(), library_id, file_id, chunk_index)).await
+}
+
+fn p2p_stream_chunk_blocking(app: &AppHandle, state: &P2pState, library_id: String, file_id: String, chunk_index: u32) -> Result<StreamChunkResult, String> {
     let identity = ensure_identity(&app, &state, "Cloudbreak User")?;
     let data = app_data_dir(&app)?;
     let index = LibraryIndex::load(&data).map_err(|e| e.to_string())?;
@@ -579,11 +580,11 @@ pub fn p2p_stream_chunk(
 }
 
 #[tauri::command]
-pub fn p2p_fetch_manifest(
-    app: AppHandle,
-    state: State<'_, P2pState>,
-    library_id: String,
-) -> Result<LibraryManifest, String> {
+pub async fn p2p_fetch_manifest(app: AppHandle, library_id: String) -> Result<LibraryManifest, String> {
+    crate::blocking::run(move || p2p_fetch_manifest_blocking(&app, &app.state::<P2pState>(), library_id)).await
+}
+
+fn p2p_fetch_manifest_blocking(app: &AppHandle, state: &P2pState, library_id: String) -> Result<LibraryManifest, String> {
     let _ = ensure_identity(&app, &state, "Cloudbreak User")?;
     let data = app_data_dir(&app)?;
     let dir = library_dir(&data, &library_id);
@@ -603,12 +604,11 @@ pub struct MaterializeFileResult {
 
 /// Decrypt a library file to the app temp folder (no base64 IPC). Prefer this for large files.
 #[tauri::command]
-pub fn p2p_materialize_file(
-    app: AppHandle,
-    state: State<'_, P2pState>,
-    library_id: String,
-    file_id: String,
-) -> Result<MaterializeFileResult, String> {
+pub async fn p2p_materialize_file(app: AppHandle, library_id: String, file_id: String) -> Result<MaterializeFileResult, String> {
+    crate::blocking::run(move || p2p_materialize_file_blocking(&app, &app.state::<P2pState>(), library_id, file_id)).await
+}
+
+fn p2p_materialize_file_blocking(app: &AppHandle, state: &P2pState, library_id: String, file_id: String) -> Result<MaterializeFileResult, String> {
     let identity = ensure_identity(&app, &state, "Cloudbreak User")?;
     let data = app_data_dir(&app)?;
     let index = LibraryIndex::load(&data).map_err(|e| e.to_string())?;

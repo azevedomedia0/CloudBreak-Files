@@ -4,12 +4,22 @@
 //! - `cloudbreak.provider.index` — JSON array of account ids
 //! - `cloudbreak.provider.{accountId}` — JSON `ProviderCredentials` blob
 
+use crate::blocking;
 use keyring::{Entry, Error as KeyringError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::sync::Mutex;
 
 const SERVICE: &str = "com.cloudbreak.files";
 const INDEX_ACCOUNT: &str = "cloudbreak.provider.index";
+
+/// Keychain calls can block (unlock prompts, slow secret services), so the commands run on the blocking
+/// pool. That lets two of them overlap, so this serializes the read-modify-write cycles on the index.
+static KEYCHAIN_LOCK: Mutex<()> = Mutex::new(());
+
+fn keychain_guard() -> std::sync::MutexGuard<'static, ()> {
+    KEYCHAIN_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 fn entry(account: &str) -> Result<Entry, String> {
     Entry::new(SERVICE, account).map_err(map_err)
@@ -78,8 +88,8 @@ pub struct ProviderCredentials {
     pub updated_at: String,
 }
 
-#[tauri::command]
-pub fn credentials_list() -> Result<Vec<ProviderCredentials>, String> {
+fn credentials_list_blocking() -> Result<Vec<ProviderCredentials>, String> {
+    let _guard = keychain_guard();
     let ids = load_index()?;
     let mut out = Vec::with_capacity(ids.len());
     let mut alive = Vec::new();
@@ -102,8 +112,7 @@ pub fn credentials_list() -> Result<Vec<ProviderCredentials>, String> {
     Ok(out)
 }
 
-#[tauri::command]
-pub fn credentials_get(account_id: String) -> Result<Option<ProviderCredentials>, String> {
+fn credentials_get_blocking(account_id: String) -> Result<Option<ProviderCredentials>, String> {
     match read_secret(&cred_account(&account_id))? {
         None => Ok(None),
         Some(raw) => {
@@ -114,8 +123,8 @@ pub fn credentials_get(account_id: String) -> Result<Option<ProviderCredentials>
     }
 }
 
-#[tauri::command]
-pub fn credentials_save(creds: ProviderCredentials) -> Result<(), String> {
+fn credentials_save_blocking(creds: ProviderCredentials) -> Result<(), String> {
+    let _guard = keychain_guard();
     if creds.account_id.trim().is_empty() {
         return Err("accountId is required".into());
     }
@@ -133,8 +142,8 @@ pub fn credentials_save(creds: ProviderCredentials) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-pub fn credentials_remove(account_id: String) -> Result<(), String> {
+fn credentials_remove_blocking(account_id: String) -> Result<(), String> {
+    let _guard = keychain_guard();
     delete_secret(&cred_account(&account_id))?;
     let ids: Vec<String> = load_index()?
         .into_iter()
@@ -144,14 +153,12 @@ pub fn credentials_remove(account_id: String) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-pub fn credentials_has(account_id: String) -> Result<bool, String> {
+fn credentials_has_blocking(account_id: String) -> Result<bool, String> {
     Ok(read_secret(&cred_account(&account_id))?.is_some())
 }
 
 /// Probe whether the OS keychain is usable (used by the frontend to choose backends).
-#[tauri::command]
-pub fn credentials_keychain_available() -> bool {
+fn credentials_keychain_available_blocking() -> bool {
     // Writing and deleting a throwaway probe is the most reliable check across platforms.
     let probe = "cloudbreak.provider.__probe__";
     match write_secret(probe, "ok") {
@@ -164,8 +171,7 @@ pub fn credentials_keychain_available() -> bool {
 }
 
 /// Import a JSON map (legacy localStorage dump) into the keychain. Returns how many were saved.
-#[tauri::command]
-pub fn credentials_import_map(map: Value) -> Result<u32, String> {
+fn credentials_import_map_blocking(map: Value) -> Result<u32, String> {
     let obj = map
         .as_object()
         .ok_or_else(|| "Expected a JSON object of credentials".to_string())?;
@@ -173,8 +179,43 @@ pub fn credentials_import_map(map: Value) -> Result<u32, String> {
     for (_key, value) in obj {
         let creds: ProviderCredentials = serde_json::from_value(value.clone())
             .map_err(|e| format!("Invalid credential entry: {e}"))?;
-        credentials_save(creds)?;
+        credentials_save_blocking(creds)?;
         count += 1;
     }
     Ok(count)
+}
+
+#[tauri::command]
+pub async fn credentials_list() -> Result<Vec<ProviderCredentials>, String> {
+    blocking::run(credentials_list_blocking).await
+}
+
+#[tauri::command]
+pub async fn credentials_get(account_id: String) -> Result<Option<ProviderCredentials>, String> {
+    blocking::run(move || credentials_get_blocking(account_id)).await
+}
+
+#[tauri::command]
+pub async fn credentials_save(creds: ProviderCredentials) -> Result<(), String> {
+    blocking::run(move || credentials_save_blocking(creds)).await
+}
+
+#[tauri::command]
+pub async fn credentials_remove(account_id: String) -> Result<(), String> {
+    blocking::run(move || credentials_remove_blocking(account_id)).await
+}
+
+#[tauri::command]
+pub async fn credentials_has(account_id: String) -> Result<bool, String> {
+    blocking::run(move || credentials_has_blocking(account_id)).await
+}
+
+#[tauri::command]
+pub async fn credentials_keychain_available() -> Result<bool, String> {
+    blocking::run_infallible(credentials_keychain_available_blocking).await
+}
+
+#[tauri::command]
+pub async fn credentials_import_map(map: Value) -> Result<u32, String> {
+    blocking::run(move || credentials_import_map_blocking(map)).await
 }

@@ -409,8 +409,12 @@ pub async fn local_file_raster(
 
 /// Open a local file (or launch a .app bundle) with the macOS default handler.
 #[tauri::command]
-pub fn local_open_with_default(path: String, roots: State<'_, LocalRoots>) -> Result<(), String> {
-    let source = resolve_for_preview(&path, &roots)?;
+pub async fn local_open_with_default(path: String, app: AppHandle) -> Result<(), String> {
+    crate::blocking::run(move || open_with_default_blocking(&path, &app.state::<LocalRoots>())).await
+}
+
+fn open_with_default_blocking(path: &str, roots: &LocalRoots) -> Result<(), String> {
+    let source = resolve_for_preview(path, roots)?;
     if !source.is_file() && !is_app_bundle(&source) {
         return Err("That path is not a file".into());
     }

@@ -1,3 +1,4 @@
+use crate::blocking;
 use crate::crypto::{
     self, EncryptedAsset, PassphraseVerifier, StreamEncryptResult, KEY_LEN, MAX_SESSION_BYTES,
 };
@@ -13,7 +14,7 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::sync::{Mutex, MutexGuard};
 use tauri::{AppHandle, Manager, State};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 /// Vault state. The verifier is saved in the app data folder. The first unlock ever sets the passphrase.
 /// After unlock, a file-encryption session key stays in Rust memory only (never sent to JS).
@@ -52,6 +53,21 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Copy the session key out so the vault lock is released before any slow work starts.
+/// A long encrypt must not block `lock_sovereign_vault` or `check_vault_status`, which run on the UI thread.
+fn session_key(app: &AppHandle, locked_message: &str) -> Result<Zeroizing<[u8; KEY_LEN]>, String> {
+    let state = app.state::<AppState>();
+    let vault = lock(&state.vault);
+    vault
+        .session_key
+        .map(Zeroizing::new)
+        .ok_or_else(|| locked_message.to_string())
+}
+
+/// Serializes unlocks so two first-time unlocks cannot each create a different verifier.
+/// Held only inside blocking threads, never across an await.
+static UNLOCK_GATE: Mutex<()> = Mutex::new(());
+
 #[derive(Serialize, Deserialize)]
 pub struct EncryptRequest {
     pub plaintext: String,
@@ -81,12 +97,19 @@ pub struct SessionDecryptRequest {
 }
 
 #[tauri::command]
-pub fn encrypt_data(req: EncryptRequest) -> Result<EncryptedAsset, String> {
-    crypto::encrypt_bytes(req.plaintext.as_bytes(), &req.passphrase).map_err(|e| e.to_string())
+pub async fn encrypt_data(req: EncryptRequest) -> Result<EncryptedAsset, String> {
+    blocking::run(move || {
+        crypto::encrypt_bytes(req.plaintext.as_bytes(), &req.passphrase).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn decrypt_data(req: DecryptRequest) -> Result<String, String> {
+pub async fn decrypt_data(req: DecryptRequest) -> Result<String, String> {
+    blocking::run(move || decrypt_data_blocking(req)).await
+}
+
+fn decrypt_data_blocking(req: DecryptRequest) -> Result<String, String> {
     let asset = EncryptedAsset {
         ciphertext: req.ciphertext,
         nonce: req.nonce,
@@ -99,46 +122,44 @@ pub fn decrypt_data(req: DecryptRequest) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub fn encrypt_session_data(
+pub async fn encrypt_session_data(
     req: SessionEncryptRequest,
-    state: State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<EncryptedAsset, String> {
-    let vault = lock(&state.vault);
-    let key = vault
-        .session_key
-        .as_ref()
-        .ok_or_else(|| "Vault is locked — unlock to encrypt files".to_string())?;
-    let data = B64
-        .decode(req.plaintext_base64.as_bytes())
-        .map_err(|_| "Invalid base64 plaintext".to_string())?;
-    if data.len() > MAX_SESSION_BYTES {
-        return Err(format!(
-            "File is too large to encrypt in-session (max {} MB)",
-            MAX_SESSION_BYTES / (1024 * 1024)
-        ));
-    }
-    crypto::encrypt_with_key(&data, key).map_err(|e| e.to_string())
+    blocking::run(move || {
+        let key = session_key(&app, "Vault is locked — unlock to encrypt files")?;
+        let data = B64
+            .decode(req.plaintext_base64.as_bytes())
+            .map_err(|_| "Invalid base64 plaintext".to_string())?;
+        if data.len() > MAX_SESSION_BYTES {
+            return Err(format!(
+                "File is too large to encrypt in-session (max {} MB)",
+                MAX_SESSION_BYTES / (1024 * 1024)
+            ));
+        }
+        crypto::encrypt_with_key(&data, &key).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn decrypt_session_data(
+pub async fn decrypt_session_data(
     req: SessionDecryptRequest,
-    state: State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<String, String> {
-    let vault = lock(&state.vault);
-    let key = vault
-        .session_key
-        .as_ref()
-        .ok_or_else(|| "Vault is locked — unlock to decrypt files".to_string())?;
-    let asset = EncryptedAsset {
-        ciphertext: req.ciphertext,
-        nonce: req.nonce,
-        salt: req.salt,
-        key_fingerprint: String::new(),
-        sha256_checksum: String::new(),
-    };
-    let plain = crypto::decrypt_with_key(&asset, key).map_err(|e| e.to_string())?;
-    Ok(B64.encode(plain))
+    blocking::run(move || {
+        let key = session_key(&app, "Vault is locked — unlock to decrypt files")?;
+        let asset = EncryptedAsset {
+            ciphertext: req.ciphertext,
+            nonce: req.nonce,
+            salt: req.salt,
+            key_fingerprint: String::new(),
+            sha256_checksum: String::new(),
+        };
+        let plain = crypto::decrypt_with_key(&asset, &key).map_err(|e| e.to_string())?;
+        Ok(B64.encode(plain))
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -158,61 +179,58 @@ pub struct SessionDecryptFileRequest {
 
 /// Stream-encrypt a local file with the vault session key (no 32 MB / base64 IPC limit).
 #[tauri::command]
-pub fn encrypt_session_file(
+pub async fn encrypt_session_file(
     req: SessionEncryptFileRequest,
-    state: State<'_, AppState>,
-    roots: State<'_, LocalRoots>,
+    app: AppHandle,
 ) -> Result<StreamEncryptResult, String> {
-    let vault = lock(&state.vault);
-    let key = vault
-        .session_key
-        .as_ref()
-        .ok_or_else(|| "Vault is locked — unlock to encrypt files".to_string())?;
-    let rootsnap = local_fs::snapshot(&roots);
-    let src = local_fs::resolve_in_roots(&rootsnap, Path::new(&req.path))?;
-    let dst = if let Some(out) = req.output_path.filter(|p| !p.is_empty()) {
-        local_fs::resolve_in_roots(&rootsnap, Path::new(&out))?
-    } else {
-        let name = format!(
-            "{}.cbenc",
-            src.file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("file")
-        );
-        local_fs::resolve_in_roots(&rootsnap, &src.with_file_name(name))?
-    };
-    crypto::encrypt_file_stream(&src, &dst, key).map_err(|e| e.to_string())
+    blocking::run(move || {
+        let key = session_key(&app, "Vault is locked — unlock to encrypt files")?;
+        let rootsnap = local_fs::snapshot(&app.state::<LocalRoots>());
+        let src = local_fs::resolve_in_roots(&rootsnap, Path::new(&req.path))?;
+        let dst = if let Some(out) = req.output_path.filter(|p| !p.is_empty()) {
+            local_fs::resolve_in_roots(&rootsnap, Path::new(&out))?
+        } else {
+            let name = format!(
+                "{}.cbenc",
+                src.file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("file")
+            );
+            local_fs::resolve_in_roots(&rootsnap, &src.with_file_name(name))?
+        };
+        crypto::encrypt_file_stream(&src, &dst, &key).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 /// Stream-decrypt a CBSTRM01 vault file to an allowed local path.
 #[tauri::command]
-pub fn decrypt_session_file(
+pub async fn decrypt_session_file(
     req: SessionDecryptFileRequest,
-    state: State<'_, AppState>,
-    roots: State<'_, LocalRoots>,
+    app: AppHandle,
 ) -> Result<StreamEncryptResult, String> {
-    let vault = lock(&state.vault);
-    let key = vault
-        .session_key
-        .as_ref()
-        .ok_or_else(|| "Vault is locked — unlock to decrypt files".to_string())?;
-    let src = local_fs::resolve_in_roots(&local_fs::snapshot(&roots), Path::new(&req.path))?;
-    let dst = local_fs::resolve_in_roots(&local_fs::snapshot(&roots), Path::new(&req.output_path))?;
-    let (size, hash) = crypto::decrypt_file_stream(&src, &dst, key).map_err(|e| e.to_string())?;
-    Ok(StreamEncryptResult {
-        output_path: dst.to_string_lossy().into_owned(),
-        salt: String::new(),
-        key_fingerprint: crypto::compute_key_fingerprint(key),
-        sha256_checksum: hash,
-        size_bytes: size,
-        chunk_count: 0,
-        algorithm: "AES-256-GCM-STREAM".into(),
+    blocking::run(move || {
+        let key = session_key(&app, "Vault is locked — unlock to decrypt files")?;
+        let rootsnap = local_fs::snapshot(&app.state::<LocalRoots>());
+        let src = local_fs::resolve_in_roots(&rootsnap, Path::new(&req.path))?;
+        let dst = local_fs::resolve_in_roots(&rootsnap, Path::new(&req.output_path))?;
+        let (size, hash) = crypto::decrypt_file_stream(&src, &dst, &key).map_err(|e| e.to_string())?;
+        Ok(StreamEncryptResult {
+            output_path: dst.to_string_lossy().into_owned(),
+            salt: String::new(),
+            key_fingerprint: crypto::compute_key_fingerprint(&*key),
+            sha256_checksum: hash,
+            size_bytes: size,
+            chunk_count: 0,
+            algorithm: "AES-256-GCM-STREAM".into(),
+        })
     })
+    .await
 }
 
 #[tauri::command]
-pub fn compute_sha256_checksum(content: String) -> String {
-    crypto::compute_sha256(content.as_bytes())
+pub async fn compute_sha256_checksum(content: String) -> Result<String, String> {
+    blocking::run_infallible(move || crypto::compute_sha256(content.as_bytes())).await
 }
 
 #[tauri::command]
@@ -235,36 +253,49 @@ fn vault_file(app: &AppHandle) -> Result<std::path::PathBuf, String> {
 }
 
 #[tauri::command]
-pub fn unlock_sovereign_vault(
-    passphrase: String,
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<bool, String> {
-    crypto::validate_passphrase(&passphrase).map_err(|e| e.to_string())?;
-    let path = vault_file(&app)?;
-    let mut vault = lock(&state.vault);
+pub async fn unlock_sovereign_vault(passphrase: String, app: AppHandle) -> Result<bool, String> {
+    blocking::run(move || unlock_blocking(&app, passphrase)).await
+}
 
-    if vault.verifier.is_none() {
-        vault.verifier = vault_store::load(&path)?;
-    }
+fn unlock_blocking(app: &AppHandle, passphrase: String) -> Result<bool, String> {
+    let path = vault_file(app)?;
+    unlock_with(&app.state::<AppState>(), &path, &passphrase)
+}
 
-    match &vault.verifier {
+/// Two PBKDF2 runs (verify, then derive the session key) take noticeable time, so the vault lock
+/// is only taken briefly before and after them, never during.
+fn unlock_with(state: &AppState, path: &std::path::Path, passphrase: &str) -> Result<bool, String> {
+    crypto::validate_passphrase(passphrase).map_err(|e| e.to_string())?;
+    let _gate = UNLOCK_GATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+
+    let existing = {
+        let mut vault = lock(&state.vault);
+        if vault.verifier.is_none() {
+            vault.verifier = vault_store::load(path)?;
+        }
+        vault.verifier.clone()
+    };
+
+    let (verifier, key) = match existing {
         Some(verifier) => {
-            if !crypto::verify_passphrase(verifier, &passphrase) {
+            if !crypto::verify_passphrase(&verifier, passphrase) {
                 return Err("Incorrect passphrase".into());
             }
-            let key = crypto::derive_session_key(&passphrase, verifier.salt(), verifier.iterations());
-            vault.set_session(key);
+            let key = crypto::derive_session_key(passphrase, verifier.salt(), verifier.iterations());
+            (verifier, key)
         }
         None => {
-            let verifier = crypto::create_verifier(&passphrase).map_err(|e| e.to_string())?;
+            let verifier = crypto::create_verifier(passphrase).map_err(|e| e.to_string())?;
             // Save first, so the vault is never unlocked with a passphrase that was not stored.
-            vault_store::save(&path, &verifier)?;
-            let key = crypto::derive_session_key(&passphrase, verifier.salt(), verifier.iterations());
-            vault.verifier = Some(verifier);
-            vault.set_session(key);
+            vault_store::save(path, &verifier)?;
+            let key = crypto::derive_session_key(passphrase, verifier.salt(), verifier.iterations());
+            (verifier, key)
         }
-    }
+    };
+
+    let mut vault = lock(&state.vault);
+    vault.verifier = Some(verifier);
+    vault.set_session(key);
     Ok(true)
 }
 
@@ -280,12 +311,15 @@ pub fn check_vault_status(state: State<'_, AppState>) -> bool {
 }
 
 #[tauri::command]
-pub fn process_photo_render(req: PhotoRenderRequest) -> Result<PhotoRenderResult, String> {
-    let data = B64
-        .decode(req.image_base64.as_bytes())
-        .map_err(|_| "Invalid base64 image data".to_string())?;
-    media::process_photo_bytes(&data, &req.adjustments, &req.output_format, req.quality)
-        .map_err(|e| e.to_string())
+pub async fn process_photo_render(req: PhotoRenderRequest) -> Result<PhotoRenderResult, String> {
+    blocking::run(move || {
+        let data = B64
+            .decode(req.image_base64.as_bytes())
+            .map_err(|_| "Invalid base64 image data".to_string())?;
+        media::process_photo_bytes(&data, &req.adjustments, &req.output_format, req.quality)
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 /// The only folder the media commands may read, write or delete in.
@@ -306,24 +340,27 @@ fn in_media_temp(app: &AppHandle, path: &str) -> Result<std::path::PathBuf, Stri
 
 /// Whether ffmpeg is available (bundled sidecar, Homebrew, or PATH).
 #[tauri::command]
-pub fn ffmpeg_status() -> FfmpegStatus {
-    media::ffmpeg_status()
+pub async fn ffmpeg_status() -> Result<FfmpegStatus, String> {
+    blocking::run_infallible(media::ffmpeg_status).await
 }
 
 #[tauri::command]
-pub fn trim_video_stream(
+pub async fn trim_video_stream(
     mut req: VideoTrimRequest,
     app: AppHandle,
-    roots: State<'_, crate::local_fs::LocalRoots>,
 ) -> Result<MediaProcessResult, String> {
-    // The source is a staged copy, or a file in a folder the user added (so big videos are not copied around).
-    let input = in_media_temp(&app, &req.input_path).or_else(|_| {
-        crate::local_fs::resolve_in_roots(&crate::local_fs::snapshot(&roots), std::path::Path::new(&req.input_path))
-            .map_err(|_| "The video must be in an added folder".to_string())
-    })?;
-    req.input_path = input.to_string_lossy().into_owned();
-    req.output_path = in_media_temp(&app, &req.output_path)?.to_string_lossy().into_owned();
-    media::trim_video_stream(&req).map_err(|e| e.to_string())
+    blocking::run(move || {
+        let roots = app.state::<crate::local_fs::LocalRoots>();
+        // The source is a staged copy, or a file in a folder the user added (so big videos are not copied around).
+        let input = in_media_temp(&app, &req.input_path).or_else(|_| {
+            crate::local_fs::resolve_in_roots(&crate::local_fs::snapshot(&roots), std::path::Path::new(&req.input_path))
+                .map_err(|_| "The video must be in an added folder".to_string())
+        })?;
+        req.input_path = input.to_string_lossy().into_owned();
+        req.output_path = in_media_temp(&app, &req.output_path)?.to_string_lossy().into_owned();
+        media::trim_video_stream(&req).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -335,16 +372,19 @@ pub struct StageTempRequest {
 
 /// Write media bytes into the app temp folder. Used to stage blob/URL downloads for ffmpeg.
 #[tauri::command]
-pub fn media_stage_temp(req: StageTempRequest, app: AppHandle) -> Result<String, String> {
-    let data = B64
-        .decode(req.data_base64.as_bytes())
-        .map_err(|_| "Invalid base64 media data".to_string())?;
-    if data.len() > 200 * 1024 * 1024 {
-        return Err("Media file exceeds the 200 MB staging limit".into());
-    }
-    let temp = media_temp_dir(&app)?;
-    let path = media::stage_temp_file(&temp, &data, &req.extension).map_err(|e| e.to_string())?;
-    Ok(path.to_string_lossy().into_owned())
+pub async fn media_stage_temp(req: StageTempRequest, app: AppHandle) -> Result<String, String> {
+    blocking::run(move || {
+        let data = B64
+            .decode(req.data_base64.as_bytes())
+            .map_err(|_| "Invalid base64 media data".to_string())?;
+        if data.len() > 200 * 1024 * 1024 {
+            return Err("Media file exceeds the 200 MB staging limit".into());
+        }
+        let temp = media_temp_dir(&app)?;
+        let path = media::stage_temp_file(&temp, &data, &req.extension).map_err(|e| e.to_string())?;
+        Ok(path.to_string_lossy().into_owned())
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -355,21 +395,111 @@ pub struct ReadTempRequest {
 
 /// Read a staged/output media file as base64 (capped at 200 MB).
 #[tauri::command]
-pub fn media_read_temp(req: ReadTempRequest, app: AppHandle) -> Result<String, String> {
-    let path = in_media_temp(&app, &req.path)?;
-    let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
-    if meta.len() > 200 * 1024 * 1024 {
-        return Err("Output file exceeds the 200 MB read limit".into());
-    }
-    let data = std::fs::read(&path).map_err(|e| e.to_string())?;
-    Ok(B64.encode(data))
+pub async fn media_read_temp(req: ReadTempRequest, app: AppHandle) -> Result<String, String> {
+    blocking::run(move || {
+        let path = in_media_temp(&app, &req.path)?;
+        let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
+        if meta.len() > 200 * 1024 * 1024 {
+            return Err("Output file exceeds the 200 MB read limit".into());
+        }
+        let data = std::fs::read(&path).map_err(|e| e.to_string())?;
+        Ok(B64.encode(data))
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn media_cleanup_temp(req: ReadTempRequest, app: AppHandle) -> Result<(), String> {
-    let path = in_media_temp(&app, &req.path)?;
-    if path.is_file() {
-        std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+pub async fn media_cleanup_temp(req: ReadTempRequest, app: AppHandle) -> Result<(), String> {
+    blocking::run(move || {
+        let path = in_media_temp(&app, &req.path)?;
+        if path.is_file() {
+            std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    const PASS: &str = "correct horse battery staple";
+
+    fn state() -> AppState {
+        AppState {
+            storage: Mutex::new(StorageManager::new()),
+            vault: Mutex::new(VaultState::default()),
+        }
     }
-    Ok(())
+
+    fn vault_path() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("cloudbreak-vault-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join(vault_store::VAULT_FILE)
+    }
+
+    #[test]
+    fn first_unlock_saves_the_verifier_and_later_unlocks_check_it() {
+        let path = vault_path();
+        let st = state();
+        assert_eq!(unlock_with(&st, &path, PASS), Ok(true));
+        assert!(path.exists());
+        lock(&st.vault).clear_session();
+
+        assert_eq!(unlock_with(&st, &path, "not the passphrase"), Err("Incorrect passphrase".into()));
+        assert!(!lock(&st.vault).unlocked);
+        assert_eq!(unlock_with(&st, &path, PASS), Ok(true));
+        assert!(lock(&st.vault).unlocked);
+    }
+
+    #[test]
+    fn the_vault_lock_is_free_while_the_key_is_being_derived() {
+        let path = vault_path();
+        let st = Arc::new(state());
+        unlock_with(&st, &path, PASS).unwrap();
+        lock(&st.vault).clear_session();
+
+        let worker = {
+            let st = Arc::clone(&st);
+            let path = path.clone();
+            thread::spawn(move || unlock_with(&st, &path, PASS))
+        };
+        // Lock/status checks come from the UI thread; they must not wait for PBKDF2.
+        let started = Instant::now();
+        let mut checked_while_locked = false;
+        while !worker.is_finished() && started.elapsed() < Duration::from_secs(60) {
+            if let Ok(vault) = st.vault.try_lock() {
+                if !vault.unlocked {
+                    checked_while_locked = true;
+                    break;
+                }
+            }
+        }
+        assert_eq!(worker.join().unwrap(), Ok(true));
+        assert!(checked_while_locked, "vault mutex was held for the whole unlock");
+    }
+
+    #[test]
+    fn two_first_unlocks_at_once_agree_on_one_verifier() {
+        let path = vault_path();
+        let st = Arc::new(state());
+        let handles: Vec<_> = (0..2)
+            .map(|_| {
+                let st = Arc::clone(&st);
+                let path = path.clone();
+                thread::spawn(move || unlock_with(&st, &path, PASS))
+            })
+            .collect();
+        for h in handles {
+            assert_eq!(h.join().unwrap(), Ok(true));
+        }
+        let saved = vault_store::load(&path).unwrap().expect("saved verifier");
+        let in_memory = lock(&st.vault).verifier.clone().expect("verifier in memory");
+        assert_eq!(saved.hash(), in_memory.hash());
+        assert_eq!(saved.salt(), in_memory.salt());
+    }
 }

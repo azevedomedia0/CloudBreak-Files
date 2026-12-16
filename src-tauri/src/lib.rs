@@ -1,3 +1,4 @@
+pub mod blocking;
 pub mod cloud_http;
 pub mod commands;
 pub mod credentials_store;

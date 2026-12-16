@@ -6,7 +6,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
 
 const EVENT_DATA: &str = "terminal-data";
@@ -62,13 +62,23 @@ fn default_cwd(cwd: Option<String>) -> String {
 }
 
 #[tauri::command]
-pub fn terminal_create(
+pub async fn terminal_create(
     app: AppHandle,
-    state: State<'_, TerminalState>,
     cols: u16,
     rows: u16,
     cwd: Option<String>,
 ) -> Result<String, String> {
+    crate::blocking::run(move || terminal_create_blocking(app, cols, rows, cwd)).await
+}
+
+/// Opening the PTY and starting a login shell is a fork/exec, so it stays off the UI thread.
+fn terminal_create_blocking(
+    app: AppHandle,
+    cols: u16,
+    rows: u16,
+    cwd: Option<String>,
+) -> Result<String, String> {
+    let state = app.state::<TerminalState>();
     let cols = cols.max(20);
     let rows = rows.max(5);
     let cwd = default_cwd(cwd);

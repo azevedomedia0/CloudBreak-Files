@@ -112,12 +112,16 @@ fn touch_folder_for_tcc(path: &Path) {
 pub fn nudge_files_and_folders_prompts() {}
 
 #[tauri::command]
-pub fn macos_full_disk_access_status() -> bool {
-    has_full_disk_access()
+pub async fn macos_full_disk_access_status() -> Result<bool, String> {
+    crate::blocking::run_infallible(has_full_disk_access).await
 }
 
 #[tauri::command]
-pub fn macos_request_full_disk_access() -> Result<bool, String> {
+pub async fn macos_request_full_disk_access() -> Result<bool, String> {
+    crate::blocking::run(request_full_disk_access_blocking).await
+}
+
+fn request_full_disk_access_blocking() -> Result<bool, String> {
     #[cfg(target_os = "macos")]
     {
         nudge_files_and_folders_prompts();

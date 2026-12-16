@@ -26,6 +26,8 @@ Tauri 2 + React 19 + Vite + Tailwind 4 desktop app. It manages many cloud accoun
 
 - If a macOS build fails with `Failed to create app Assets.car: failed to run actool`, first confirm `CloudBreak-icon.icon` is not in `bundle.icon` (Tauri’s actool flags break glass Icon Studio docs). Otherwise run `pkill -x ibtoold` and rebuild from a normal terminal.
 
+- Tauri runs a plain `fn` command on the UI thread. Any command that does slow work (PBKDF2, file crypto, ffmpeg, disk scans, TCP probes, keychain, Trash) must be `async` and put that work in `blocking::run` (`src-tauri/src/blocking.rs`). Never hold the vault mutex or any `std::sync::Mutex` guard across that call: copy the session key out first (`session_key` in `commands.rs`).
+
 ## What works
 - **Vault crypto** (`src-tauri/src/crypto.rs`, `commands.rs`): AES-256-GCM, PBKDF2 (600,000 iterations), constant-time passphrase verifier. The session key is held in Rust, not JS. Small blobs still use the 32 MB IPC path; desktop local files use path-based streaming encrypt (`encrypt_session_file` / `CBSTRM01`, no size cap).
 - **Vault passphrase check** is saved: `vault.json` in the app data folder in the desktop app (`vault_store.rs`), localStorage in the browser (`services/browserVaultStore.ts`). A corrupt file or entry is an error and is never silently replaced.

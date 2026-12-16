@@ -22,6 +22,7 @@ export const VaultSecurityModal: React.FC<VaultSecurityModalProps> = ({
   const [isAuditing, setIsAuditing] = useState<boolean>(false);
   const [auditComplete, setAuditComplete] = useState<boolean>(false);
   const [copiedKey, setCopiedKey] = useState<boolean>(false);
+  const [vaultBusy, setVaultBusy] = useState<boolean>(false);
 
   const keyFingerprint = '9c:a1:83:fe:72:0b:da:51:98:3c:e4:aa:4f:b1:20:99';
   const seedWords = 'aurora quantum vector velvet prism cipher kinetic obsidian horizon cobalt zenith echo';
@@ -93,17 +94,24 @@ export const VaultSecurityModal: React.FC<VaultSecurityModalProps> = ({
                 </span>
               </div>
               <button
+                disabled={vaultBusy}
+                aria-busy={vaultBusy}
                 onClick={async () => {
-                  await onToggleVaultLock(!isVaultUnlocked, passphrase);
-                  setPassphrase('');
+                  setVaultBusy(true);
+                  try {
+                    await onToggleVaultLock(!isVaultUnlocked, passphrase);
+                    setPassphrase('');
+                  } finally {
+                    setVaultBusy(false);
+                  }
                 }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-60 disabled:cursor-wait ${
                   isVaultUnlocked
                     ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30'
                     : 'bg-cyan-400 text-neutral-950 font-semibold hover:bg-cyan-300'
                 }`}
               >
-                {isVaultUnlocked ? 'Lock Vault Now' : 'Unlock with Passphrase'}
+                {vaultBusy ? 'Working…' : isVaultUnlocked ? 'Lock Vault Now' : 'Unlock with Passphrase'}
               </button>
             </div>
             

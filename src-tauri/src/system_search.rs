@@ -149,14 +149,16 @@ pub fn clear_search_paths(state: &LocalRoots) {
 }
 
 #[tauri::command]
-pub fn system_search(
-    query: String,
-    app: AppHandle,
-    roots: State<'_, LocalRoots>,
-) -> Result<Vec<SystemSearchHit>, String> {
+pub async fn system_search(query: String, app: AppHandle) -> Result<Vec<SystemSearchHit>, String> {
+    crate::blocking::run(move || system_search_blocking(query, &app)).await
+}
+
+fn system_search_blocking(query: String, app: &AppHandle) -> Result<Vec<SystemSearchHit>, String> {
+    let roots = app.state::<LocalRoots>();
+    let roots = &*roots;
     let trimmed = query.trim().to_string();
     if trimmed.len() < 2 {
-        clear_search_paths(&roots);
+        clear_search_paths(roots);
         return Ok(Vec::new());
     }
 
@@ -188,7 +190,7 @@ pub fn system_search(
         hits.push(hit);
     }
 
-    allow_search_paths(&app, &roots, &allowed_paths);
+    allow_search_paths(app, roots, &allowed_paths);
     Ok(hits)
 }
 
