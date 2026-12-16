@@ -704,6 +704,13 @@ mod tests {
                 }
             }
             stream.write_all(response.as_bytes()).await.unwrap();
+            stream.shutdown().await.ok();
+            // Drain anything still in flight so closing never turns into a connection reset.
+            let _ = tokio::time::timeout(Duration::from_millis(500), async {
+                let mut sink = [0u8; 1024];
+                while stream.read(&mut sink).await.map(|n| n > 0).unwrap_or(false) {}
+            })
+            .await;
             String::from_utf8_lossy(&received).to_string()
         });
         (url, handle)

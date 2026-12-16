@@ -953,10 +953,18 @@ mod tests {
         let url = format!("http://{}/start", listener.local_addr().unwrap());
         tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
             let mut buf = [0u8; 1024];
-            let _ = stream.read(&mut buf).await;
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut buf).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buf[..n]);
+            }
             let reply = "HTTP/1.1 302 Found\r\nLocation: https://evil.example/steal\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
             stream.write_all(reply.as_bytes()).await.unwrap();
+            stream.shutdown().await.ok();
         });
         let client = build_client(&ApprovedHosts::default(), None, Some(Duration::from_secs(5))).unwrap();
         let err = client.get(&url).send().await.unwrap_err();
