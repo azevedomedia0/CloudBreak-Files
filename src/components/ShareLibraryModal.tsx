@@ -6,6 +6,7 @@ import {
 } from '@/src/icons';
 import { SharedLibrary, SharedMember, P2PPeer } from '../types';
 import { peerStatusLabel, shortPeerId } from '../utils/p2pPeers';
+import { useDialogA11y } from '../a11y/useDialogA11y';
 
 interface ShareLibraryModalProps {
   library: SharedLibrary;
@@ -33,6 +34,8 @@ export const ShareLibraryModal: React.FC<ShareLibraryModalProps> = ({
   const [isSeedingActive, setIsSeedingActive] = useState<boolean>(library.seedingStatus !== 'paused');
   const [showNotification, setShowNotification] = useState<string | null>(null);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+
+  const { dialogProps, titleId } = useDialogA11y({ onClose, active: isOpen });
 
   if (!isOpen) return null;
 
@@ -146,7 +149,10 @@ export const ShareLibraryModal: React.FC<ShareLibraryModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
+    <div
+      {...dialogProps}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150"
+    >
       <div className="app-modal-panel relative flex flex-col w-full max-w-2xl bg-neutral-900 border border-white/10 rounded-2xl overflow-hidden shadow-2xl macos-glass-card">
         
         {/* Header */}
@@ -161,7 +167,7 @@ export const ShareLibraryModal: React.FC<ShareLibraryModalProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold text-white">
+                <h2 id={titleId} className="text-sm font-semibold text-white">
                   {library.name}
                 </h2>
                 <span className={`flex items-center gap-1 text-[10px] px-2 py-0.5 rounded font-mono font-semibold border ${
@@ -181,7 +187,7 @@ export const ShareLibraryModal: React.FC<ShareLibraryModalProps> = ({
             </div>
           </div>
 
-          <button
+          <button aria-label="Close"
             onClick={onClose}
             className="p-1.5 text-neutral-400 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
           >
@@ -337,7 +343,7 @@ export const ShareLibraryModal: React.FC<ShareLibraryModalProps> = ({
                   <div className="md:col-span-3">
                     <button
                       type="submit"
-                      className="w-full bg-sky-500 hover:bg-sky-400 text-white py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-lg shadow-sky-500/20"
+                      className="w-full bg-sky-700 hover:bg-sky-600 text-white py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-lg shadow-sky-500/20"
                     >
                       <UserPlus className="w-3.5 h-3.5" />
                       <span>Authorize</span>
@@ -521,7 +527,7 @@ export const ShareLibraryModal: React.FC<ShareLibraryModalProps> = ({
                     className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
                       copiedLink
                         ? 'bg-emerald-500 text-neutral-950'
-                        : 'bg-sky-500 hover:bg-sky-400 text-white'
+                        : 'bg-sky-700 hover:bg-sky-600 text-white'
                     }`}
                   >
                     {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
@@ -576,7 +582,7 @@ export const ShareLibraryModal: React.FC<ShareLibraryModalProps> = ({
           </span>
           <button
             onClick={onClose}
-            className="px-4 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-xs font-semibold shadow-md shadow-sky-500/20 transition-all"
+            className="px-4 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-600 text-white text-xs font-semibold shadow-md shadow-sky-500/20 transition-all"
           >
             Done
           </button>

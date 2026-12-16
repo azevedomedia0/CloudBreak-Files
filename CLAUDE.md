@@ -7,11 +7,12 @@ Tauri 2 + React 19 + Vite + Tailwind 4 desktop app. It manages many cloud accoun
 - Type check: `npm run lint`
 - All tests, headless: `npm test` (= `npm run test:js` then `npm run test:rust`). CI (`.github/workflows/ci.yml`, on pull requests and pushes to main) runs `lint`, `build`, `test:js` in a JS job and `cargo test` in a separate Ubuntu Rust job.
 - JS tests only (no Rust needed): `npm run test:js` runs the four items below in order
-  - Unit tests (Vitest, `src/**/*.test.ts`, node environment): `npm run test:unit` (`npx vitest` to watch)
+  - Unit tests (Vitest, `src/**/*.test.{ts,tsx}`; node environment, component tests opt into jsdom with a `// @vitest-environment jsdom` docblock; includes Testing Library + axe-core component tests for the dialog focus trap, file-tile keyboard navigation, menus, reduced motion and the toast live region): `npm run test:unit` (`npx vitest` to watch)
   - Crypto interop, Web Crypto side only, against `tests/fixtures/crypto-interop.json`: `npm run test:crypto:interop`
   - Browser vault persistence: `npm run test:vault`
   - Prompt-injection scan and HTML hardening: `npm run test:content-safety`
   - Editor text round-trip (what gets written to local files): `npm run test:editor`
+  - Browser accessibility pass: `npm run test:a11y` starts its own Vite server (port 3011), then runs axe-core and keyboard-only steps in real Chrome (`A11Y_URL` to use a running server, `A11Y_CHROME` for a Chrome binary, `A11Y_SHOTS` for screenshots). Fails on any axe violation, color contrast included.
 - Rust tests: `npm run test:rust` (= `cd src-tauri && cargo test`; plus one hand-run Trash test: `cargo test trash_moves -- --ignored`). On Linux it needs the WebKitGTK dev packages from the `rust` job in `ci.yml` and a current stable Rust (old toolchains such as 1.83 cannot parse newer crates).
 - Crypto interop, both sides (Rust unit tests, then Web Crypto): `npm run test:crypto`
 - Upload picker regression (manual; needs a dev server and Playwright, see the script header): `BASE_URL=http://localhost:3000 npx tsx scripts/upload-picker-test.mts`
@@ -42,6 +43,11 @@ Tauri 2 + React 19 + Vite + Tailwind 4 desktop app. It manages many cloud accoun
 - **Cloud accounts** (`services/cloud/`): Google Drive, Dropbox, OneDrive, MEGA login, Nextcloud. Saved connections are re-synced at launch (`hooks/useCloudAccounts.ts`). One that cannot be reached shows as offline. Provider tokens/passwords live in the **OS keychain** on desktop (`src-tauri/src/credentials_store.rs` via the `keyring` crate); the browser preview still uses localStorage. Legacy localStorage entries are migrated into the keychain once and cleared.
 - **Desktop shell**: signed, hardened-runtime, notarized macOS build. `macOSPrivateApi` is on so the transparent window works. The app icon is `src-tauri/icons/CloudBreak-icon.icon` (Icon Composer). The toolbar leaves room for the native window buttons.
 - **Auto-updates** (`tauri-plugin-updater`): minisign pubkey in `tauri.conf.json`; manifest at GitHub Releases `latest.json`; Profile → Preferences “Check for updates”; CI signs with `TAURI_SIGNING_PRIVATE_KEY` (see `docs/auto-updates.md`).
+
+## Accessibility
+- Every modal uses `useDialogA11y` (`src/a11y/useDialogA11y.ts`): `role="dialog"`, `aria-modal`, labelled by its title, focus moves in, Tab is trapped, Escape closes, focus returns to the trigger. New modals must use it. Menus use `useMenuKeyboard` (`src/a11y/useMenuKeyboard.ts`) and the shared parts in `components/file-browser/MenuParts.tsx`.
+- File tiles/rows (Icons, List, Columns, Gallery) are `listbox`/`grid` items with a roving tabindex (`src/a11y/itemNavigation.ts`, handler in `FileBrowser.tsx`). Arrows move, Shift+Arrow extends, Space toggles selection, Enter opens, F2 renames, Delete trashes, Cmd/Ctrl+Y is Quick Look, Menu key / Shift+F10 opens the context menu.
+- Reduced motion: the OS setting and Settings → Reduce motion both apply (`src/a11y/useReducedMotion.ts`, CSS in `index.css`, `MotionPreferences` for `motion` and lucide-animated).
 
 ## Layout
 - `src/App.tsx` (about 1,100 lines) wires state together. Logic lives in hooks: `useFileActions`, `useVault`, `useP2pLibraries`, `useCloudAccounts`, `useNotifications`, `useSidebarSources`, `useStartupChecks`, plus `useResizablePanel`, `useToast`, `useGlobalShortcuts`.

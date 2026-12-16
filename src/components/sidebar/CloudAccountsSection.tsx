@@ -21,13 +21,15 @@ export interface CloudAccountsSectionProps {
 export const CloudAccountsSection: React.FC<CloudAccountsSectionProps> = ({ accounts, selectedAccountId, onSelectAccount, selectedFolderId, onSelectFolder, selectedLibraryId, onSelectLibrary, onOpenAddAccount, onOpenAccountSettings, collapsed, toggleSection }) => (
     <div className="space-y-0.5">
       <div 
-        onClick={() => toggleSection('accounts')}
+        onClick={e => {
+          if (!(e.target as HTMLElement).closest('button')) toggleSection('accounts');
+        }}
         className="flex items-center justify-between px-2 pb-1 text-[10px] font-semibold tracking-wider uppercase text-neutral-400 cursor-pointer hover:text-neutral-200 transition-colors group"
       >
-        <div className="flex items-center gap-1.5">
+        <button type="button" aria-expanded={!collapsed.accounts} onClick={() => toggleSection('accounts')} className="flex items-center gap-1.5 rounded text-left uppercase">
           <span>Cloud Accounts</span>
           <ChevronDown className={`w-3 h-3 text-neutral-500 group-hover:text-neutral-300 transition-transform duration-200 ${collapsed.accounts ? '-rotate-90' : ''}`} />
-        </div>
+        </button>
         <button
           type="button"
           onClick={(e) => {

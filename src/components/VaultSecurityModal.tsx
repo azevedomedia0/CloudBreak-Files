@@ -4,6 +4,7 @@ import {
   Check, Copy, AlertTriangle, FileCode, Cpu, Fingerprint
 } from '@/src/icons';
 import { formatFingerprint } from '../utils/crypto';
+import { useDialogA11y } from '../a11y/useDialogA11y';
 
 interface VaultSecurityModalProps {
   isOpen: boolean;
@@ -27,6 +28,8 @@ export const VaultSecurityModal: React.FC<VaultSecurityModalProps> = ({
   const keyFingerprint = '9c:a1:83:fe:72:0b:da:51:98:3c:e4:aa:4f:b1:20:99';
   const seedWords = 'aurora quantum vector velvet prism cipher kinetic obsidian horizon cobalt zenith echo';
 
+  const { dialogProps, titleId } = useDialogA11y({ onClose, active: isOpen });
+
   if (!isOpen) return null;
 
   const handleAudit = () => {
@@ -45,7 +48,10 @@ export const VaultSecurityModal: React.FC<VaultSecurityModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
+    <div
+      {...dialogProps}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4"
+    >
       <div className="app-modal-panel relative flex flex-col w-full max-w-2xl bg-neutral-900 border border-neutral-800 rounded-xl overflow-hidden shadow-2xl">
         
         {/* Header */}
@@ -56,7 +62,7 @@ export const VaultSecurityModal: React.FC<VaultSecurityModalProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold text-neutral-100">
+                <h2 id={titleId} className="text-sm font-semibold text-neutral-100">
                   End-to-End Cryptographic Security Vault
                 </h2>
                 <span className={`text-[10px] px-2 py-0.5 rounded font-mono border ${
@@ -73,7 +79,7 @@ export const VaultSecurityModal: React.FC<VaultSecurityModalProps> = ({
             </div>
           </div>
 
-          <button
+          <button aria-label="Close"
             onClick={onClose}
             className="p-1.5 text-neutral-400 hover:text-neutral-200 hover:bg-neutral-800 rounded-lg"
           >

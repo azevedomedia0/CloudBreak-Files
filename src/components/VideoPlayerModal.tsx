@@ -9,6 +9,7 @@ import { TrimPanel } from './video-player/TrimPanel';
 import { ConvertPanel, SaveDestination } from './video-player/ConvertPanel';
 import { PlaybackControls } from './video-player/PlaybackControls';
 import { logWarn, reportUserError } from '../utils/logger';
+import { useDialogA11y } from '../a11y/useDialogA11y';
 
 interface LocalDirectoryHandle {
   name: string;
@@ -467,10 +468,15 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     }
   };
 
+  const { dialogProps } = useDialogA11y({ onClose, active: isOpen, label: `Video player: ${file.name}` });
+
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-2 sm:p-4">
+    <div
+      {...dialogProps}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-2 sm:p-4"
+    >
       <div className="relative flex flex-col w-full h-full bg-neutral-900 border border-neutral-800 rounded-xl overflow-hidden shadow-2xl">
         
         {/* Header */}

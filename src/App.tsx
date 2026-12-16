@@ -646,9 +646,11 @@ export default function App() {
       <div className="absolute bottom-1/4 right-1/4 w-[30rem] h-[30rem] rounded-full bg-white/[0.035] blur-[140px] pointer-events-none" />
       <div className="absolute top-2/3 left-1/3 w-80 h-80 rounded-full bg-white/[0.03] blur-[100px] pointer-events-none" />
 
+      <h1 className="sr-only">CloudBreak Files</h1>
+
       {isDraggingOver && <DropOverlay />}
 
-      {toastNotification && <Toast message={toastNotification} />}
+      <Toast message={toastNotification} />
 
       <input
         ref={uploadInputRef}

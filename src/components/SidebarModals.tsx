@@ -4,6 +4,7 @@ import {
   HardDrive, Radio, Shield, FolderDown, RefreshCw,
 } from '@/src/icons';
 import type { RemovableDevice } from '../types';
+import { useDialogA11y } from '../a11y/useDialogA11y';
 
 function generateInvitePassphrase(length = 20): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%*-_';
@@ -27,6 +28,8 @@ export const NewFolderModal: React.FC<NewFolderModalProps> = ({
   const [folderName, setFolderName] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('general');
 
+  const { dialogProps, titleId } = useDialogA11y({ onClose, active: isOpen });
+
   if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -38,7 +41,10 @@ export const NewFolderModal: React.FC<NewFolderModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md">
+    <div
+      {...dialogProps}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md"
+    >
       <div 
         className="app-modal-panel w-full max-w-md macos-window rounded-2xl overflow-hidden shadow-2xl border border-white/15 animate-in fade-in zoom-in-95 duration-150"
         onClick={e => e.stopPropagation()}
@@ -49,11 +55,11 @@ export const NewFolderModal: React.FC<NewFolderModalProps> = ({
               <FolderPlus className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-white">Create New Local Folder</h3>
+              <h3 id={titleId} className="text-sm font-semibold text-white">Create New Local Folder</h3>
               <p className="text-[10px] text-neutral-400">Add a workspace directory to Local Files</p>
             </div>
           </div>
-          <button
+          <button aria-label="Close"
             onClick={onClose}
             className="w-6 h-6 flex items-center justify-center rounded-full hover:bg-white/10 text-neutral-400 hover:text-white transition-colors"
           >
@@ -63,10 +69,10 @@ export const NewFolderModal: React.FC<NewFolderModalProps> = ({
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div>
-            <label className="block text-xs font-medium text-neutral-300 mb-1.5">
+            <label htmlFor="SidebarModals-field-1" className="block text-xs font-medium text-neutral-300 mb-1.5">
               Folder Name
             </label>
-            <input
+            <input id="SidebarModals-field-1"
               type="text"
               autoFocus
               value={folderName}
@@ -118,7 +124,7 @@ export const NewFolderModal: React.FC<NewFolderModalProps> = ({
             <button
               type="submit"
               disabled={!folderName.trim()}
-              className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-white shadow-lg shadow-sky-500/25 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+              className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-sky-700 hover:bg-sky-600 text-white shadow-lg shadow-sky-500/25 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
             >
               Create Folder
             </button>
@@ -176,6 +182,8 @@ export const NewSharedLibraryModal: React.FC<NewSharedLibraryModalProps> = ({
   const [showPassphrase, setShowPassphrase] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const { dialogProps, titleId } = useDialogA11y({ onClose, active: isOpen });
 
   if (!isOpen) return null;
 
@@ -248,7 +256,10 @@ export const NewSharedLibraryModal: React.FC<NewSharedLibraryModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md">
+    <div
+      {...dialogProps}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md"
+    >
       <div 
         className="app-modal-panel w-full max-w-md macos-window rounded-2xl overflow-hidden shadow-2xl border border-white/15 animate-in fade-in zoom-in-95 duration-150"
         onClick={e => e.stopPropagation()}
@@ -259,11 +270,11 @@ export const NewSharedLibraryModal: React.FC<NewSharedLibraryModalProps> = ({
               <Radio className="w-4 h-4 animate-pulse" />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-purple-300">Seed Media Library to P2P Users</h3>
+              <h3 id={titleId} className="text-sm font-semibold text-purple-300">Seed Media Library to P2P Users</h3>
               <p className="text-[10px] text-neutral-400">Publish and seed encrypted media to specified P2P recipients</p>
             </div>
           </div>
-          <button
+          <button aria-label="Close"
             onClick={onClose}
             className="w-6 h-6 flex items-center justify-center rounded-full hover:bg-white/10 text-neutral-400 hover:text-white transition-colors"
           >
@@ -273,10 +284,10 @@ export const NewSharedLibraryModal: React.FC<NewSharedLibraryModalProps> = ({
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div>
-            <label className="block text-xs font-medium text-neutral-300 mb-1.5">
+            <label htmlFor="SidebarModals-field-2" className="block text-xs font-medium text-neutral-300 mb-1.5">
               Media Library Name
             </label>
-            <input
+            <input id="SidebarModals-field-2"
               type="text"
               autoFocus
               value={libName}
@@ -287,10 +298,10 @@ export const NewSharedLibraryModal: React.FC<NewSharedLibraryModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-neutral-300 mb-1.5">
+            <label htmlFor="SidebarModals-field-3" className="block text-xs font-medium text-neutral-300 mb-1.5">
               Library Description (Optional)
             </label>
-            <input
+            <input id="SidebarModals-field-3"
               type="text"
               value={description}
               onChange={e => setDescription(e.target.value)}
@@ -353,10 +364,10 @@ export const NewSharedLibraryModal: React.FC<NewSharedLibraryModalProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-neutral-300 mb-1.5">
+              <label htmlFor="SidebarModals-field-4" className="block text-xs font-medium text-neutral-300 mb-1.5">
                 Peer Access Role
               </label>
-              <select
+              <select id="SidebarModals-field-4"
                 value={role}
                 onChange={e => setRole(e.target.value as any)}
                 className="w-full bg-black/40 border border-white/15 text-neutral-200 text-xs rounded-xl px-2.5 py-2 focus:outline-none focus:border-purple-400"
@@ -368,10 +379,10 @@ export const NewSharedLibraryModal: React.FC<NewSharedLibraryModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-neutral-300 mb-1.5">
+              <label htmlFor="SidebarModals-field-5" className="block text-xs font-medium text-neutral-300 mb-1.5">
                 Seeding Upload Cap
               </label>
-              <select
+              <select id="SidebarModals-field-5"
                 value={bandwidthCap}
                 onChange={e => setBandwidthCap(e.target.value)}
                 className="w-full bg-black/40 border border-white/15 text-neutral-200 text-xs rounded-xl px-2.5 py-2 focus:outline-none focus:border-purple-400"
@@ -392,10 +403,10 @@ export const NewSharedLibraryModal: React.FC<NewSharedLibraryModalProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-neutral-300 mb-1.5">
+              <label htmlFor="SidebarModals-field-6" className="block text-xs font-medium text-neutral-300 mb-1.5">
                 Expiration
               </label>
-              <select
+              <select id="SidebarModals-field-6"
                 value={expiresInDays}
                 onChange={e => setExpiresInDays(Number(e.target.value))}
                 className="w-full bg-black/40 border border-white/15 text-neutral-200 text-xs rounded-xl px-2.5 py-2 focus:outline-none focus:border-purple-400"
@@ -413,7 +424,7 @@ export const NewSharedLibraryModal: React.FC<NewSharedLibraryModalProps> = ({
               <label className="block text-xs font-medium text-neutral-300 mb-1.5">
                 Allow downloads
               </label>
-              <button
+              <button aria-label="Allow downloads"
                 type="button"
                 role="switch"
                 aria-checked={allowDownloads}
@@ -526,6 +537,8 @@ export const AddFavoriteModal: React.FC<AddFavoriteModalProps> = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const { dialogProps, titleId } = useDialogA11y({ onClose, active: isOpen });
+
   if (!isOpen) return null;
 
   const resetAndClose = () => {
@@ -549,7 +562,10 @@ export const AddFavoriteModal: React.FC<AddFavoriteModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md">
+    <div
+      {...dialogProps}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md"
+    >
       <div
         className="app-modal-panel w-full max-w-md macos-window rounded-2xl overflow-hidden shadow-2xl border border-white/15 animate-in fade-in zoom-in-95 duration-150"
         onClick={e => e.stopPropagation()}
@@ -560,7 +576,7 @@ export const AddFavoriteModal: React.FC<AddFavoriteModalProps> = ({
               <Star className="w-4 h-4 fill-amber-400" />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-white">
+              <h3 id={titleId} className="text-sm font-semibold text-white">
                 {view === 'menu' ? 'Add to Favorites' : view === 'network' ? 'Network Storage' : 'Connected Drive'}
               </h3>
               <p className="text-[10px] text-neutral-400">
@@ -572,7 +588,7 @@ export const AddFavoriteModal: React.FC<AddFavoriteModalProps> = ({
               </p>
             </div>
           </div>
-          <button
+          <button aria-label="Close"
             type="button"
             onClick={resetAndClose}
             className="w-6 h-6 flex items-center justify-center rounded-full hover:bg-white/10 text-neutral-400 hover:text-white transition-colors"
@@ -752,6 +768,8 @@ export const ConnectServerModal: React.FC<ConnectServerModalProps> = ({
   const [serverAddress, setServerAddress] = useState('');
   const [protocol, setProtocol] = useState<'smb' | 'nfs' | 'sftp' | 'webdav'>('smb');
 
+  const { dialogProps, titleId } = useDialogA11y({ onClose, active: isOpen });
+
   if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -765,7 +783,10 @@ export const ConnectServerModal: React.FC<ConnectServerModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md">
+    <div
+      {...dialogProps}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md"
+    >
       <div 
         className="app-modal-panel w-full max-w-md macos-window rounded-2xl overflow-hidden shadow-2xl border border-white/15 animate-in fade-in zoom-in-95 duration-150"
         onClick={e => e.stopPropagation()}
@@ -776,11 +797,11 @@ export const ConnectServerModal: React.FC<ConnectServerModalProps> = ({
               <Server className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-white">Connect to Network Server</h3>
+              <h3 id={titleId} className="text-sm font-semibold text-white">Connect to Network Server</h3>
               <p className="text-[10px] text-neutral-400">Mount local SAN, NAS, SMB share or NFS cluster</p>
             </div>
           </div>
-          <button
+          <button aria-label="Close"
             onClick={onClose}
             className="w-6 h-6 flex items-center justify-center rounded-full hover:bg-white/10 text-neutral-400 hover:text-white transition-colors"
           >
@@ -790,10 +811,10 @@ export const ConnectServerModal: React.FC<ConnectServerModalProps> = ({
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div>
-            <label className="block text-xs font-medium text-neutral-300 mb-1.5">
+            <label htmlFor="SidebarModals-field-7" className="block text-xs font-medium text-neutral-300 mb-1.5">
               Server / Share Name
             </label>
-            <input
+            <input id="SidebarModals-field-7"
               type="text"
               autoFocus
               value={serverName}
@@ -826,10 +847,10 @@ export const ConnectServerModal: React.FC<ConnectServerModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-neutral-300 mb-1.5">
+            <label htmlFor="SidebarModals-field-8" className="block text-xs font-medium text-neutral-300 mb-1.5">
               Server URI / Address
             </label>
-            <input
+            <input id="SidebarModals-field-8"
               type="text"
               value={serverAddress}
               onChange={e => setServerAddress(e.target.value)}
@@ -849,7 +870,7 @@ export const ConnectServerModal: React.FC<ConnectServerModalProps> = ({
             <button
               type="submit"
               disabled={!serverName.trim()}
-              className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-white shadow-lg shadow-sky-500/25 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+              className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-sky-700 hover:bg-sky-600 text-white shadow-lg shadow-sky-500/25 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
             >
               Connect Share
             </button>
@@ -886,6 +907,8 @@ export const JoinIncomingLibraryModal: React.FC<JoinIncomingLibraryModalProps> =
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const { dialogProps, titleId } = useDialogA11y({ onClose, active: isOpen });
+
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -916,7 +939,10 @@ export const JoinIncomingLibraryModal: React.FC<JoinIncomingLibraryModalProps> =
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md">
+    <div
+      {...dialogProps}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md"
+    >
       <div 
         className="app-modal-panel w-full max-w-md macos-window rounded-2xl overflow-hidden shadow-2xl border border-white/15 animate-in fade-in zoom-in-95 duration-150"
         onClick={e => e.stopPropagation()}
@@ -927,11 +953,11 @@ export const JoinIncomingLibraryModal: React.FC<JoinIncomingLibraryModalProps> =
               <FolderDown className="w-4 h-4 animate-bounce" />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-white">Connect Incoming P2P Media Library</h3>
+              <h3 id={titleId} className="text-sm font-semibold text-white">Connect Incoming P2P Media Library</h3>
               <p className="text-[10px] text-neutral-400">Receive media library from another user via encrypted P2P protocol</p>
             </div>
           </div>
-          <button
+          <button aria-label="Close"
             onClick={onClose}
             className="w-6 h-6 flex items-center justify-center rounded-full hover:bg-white/10 text-neutral-400 hover:text-white transition-colors"
           >
@@ -941,10 +967,10 @@ export const JoinIncomingLibraryModal: React.FC<JoinIncomingLibraryModalProps> =
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div>
-            <label className="block text-xs font-medium text-neutral-300 mb-1.5">
+            <label htmlFor="SidebarModals-field-9" className="block text-xs font-medium text-neutral-300 mb-1.5">
               Library Name
             </label>
-            <input
+            <input id="SidebarModals-field-9"
               type="text"
               autoFocus
               value={libraryName}
@@ -955,10 +981,10 @@ export const JoinIncomingLibraryModal: React.FC<JoinIncomingLibraryModalProps> =
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-neutral-300 mb-1.5">
+            <label htmlFor="SidebarModals-field-10" className="block text-xs font-medium text-neutral-300 mb-1.5">
               Sender User / Peer Name
             </label>
-            <input
+            <input id="SidebarModals-field-10"
               type="text"
               value={ownerName}
               onChange={e => setOwnerName(e.target.value)}
@@ -968,10 +994,10 @@ export const JoinIncomingLibraryModal: React.FC<JoinIncomingLibraryModalProps> =
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-neutral-300 mb-1.5">
+            <label htmlFor="SidebarModals-field-11" className="block text-xs font-medium text-neutral-300 mb-1.5">
               Cloudbreak invite (aetherlib:1:…)
             </label>
-            <textarea
+            <textarea id="SidebarModals-field-11"
               value={inviteCode}
               onChange={e => setInviteCode(e.target.value)}
               rows={3}
@@ -981,10 +1007,10 @@ export const JoinIncomingLibraryModal: React.FC<JoinIncomingLibraryModalProps> =
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-neutral-300 mb-1.5">
+            <label htmlFor="SidebarModals-field-12" className="block text-xs font-medium text-neutral-300 mb-1.5">
               Invite passphrase (if seeder set one)
             </label>
-            <input
+            <input id="SidebarModals-field-12"
               type="password"
               value={p2pPassphrase}
               onChange={e => setP2pPassphrase(e.target.value)}

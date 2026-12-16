@@ -16,6 +16,8 @@ import { previewBridge, withNativeRaster } from '../services/previewBridge';
 import { FileThumbnail } from './file-browser/FileThumbnail';
 import { VideoTrimIcon } from './video-player/VideoTrimIcon';
 import { emitFileContextMenu } from '../utils/fileContextMenuBus';
+import { useDialogA11y } from '../a11y/useDialogA11y';
+import { useReducedMotion } from '../a11y/useReducedMotion';
 
 interface QuickLookModalProps {
   file: FileItem | null;
@@ -46,7 +48,7 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!isOpen) return;
-      if (e.key === 'Escape' || e.code === 'Space') {
+      if (e.code === 'Space') {
         e.preventDefault();
         onClose();
       } else if (e.key === 'ArrowLeft' && photoNav?.hasPrev) {
@@ -80,6 +82,9 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
     };
   }, [file, isOpen]);
 
+  const reducedMotion = useReducedMotion();
+  const { dialogProps } = useDialogA11y({ onClose, active: isOpen && !!file && !!previewFile, label: file ? `Quick Look: ${file.name}` : 'Quick Look' });
+
   if (!isOpen || !file || !previewFile) return null;
 
   const account = accounts.find(a => a.id === file.accountId);
@@ -93,7 +98,10 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xl p-4 animate-fadeIn">
+    <div
+      {...dialogProps}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xl p-4 animate-fadeIn"
+    >
       <div
         className="app-modal-panel relative flex flex-col w-full max-w-4xl max-h-[85vh] rounded-2xl overflow-hidden macos-window animate-scaleUp select-none"
         onClick={e => e.stopPropagation()}
@@ -209,7 +217,7 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
             <video
               src={file.url}
               controls
-              autoPlay
+              autoPlay={!reducedMotion}
               className="max-h-[60vh] max-w-full rounded-lg shadow-2xl"
               onContextMenu={event => {
                 event.preventDefault();

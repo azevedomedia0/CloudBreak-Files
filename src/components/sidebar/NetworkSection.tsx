@@ -23,13 +23,15 @@ export interface NetworkSectionProps {
 export const NetworkSection: React.FC<NetworkSectionProps> = ({ onAddNetworkServer, networkServers, removableDevices, onEjectDevice, onSelectRemovableDevice, selectedRemovableDeviceId, onSelectNetworkServer, selectedNetworkServerId, collapsed, toggleSection, onlineServerCount, totalServerCount }) => (
     <div className="space-y-0.5">
       <div 
-        onClick={() => toggleSection('network')}
+        onClick={e => {
+          if (!(e.target as HTMLElement).closest('button')) toggleSection('network');
+        }}
         className="flex items-center justify-between px-2 pb-1 text-[10px] font-semibold tracking-wider uppercase text-neutral-400 cursor-pointer hover:text-neutral-200 transition-colors group"
       >
-        <div className="flex items-center gap-1.5">
+        <button type="button" aria-expanded={!collapsed.network} onClick={() => toggleSection('network')} className="flex items-center gap-1.5 rounded text-left uppercase">
           <span>Network</span>
           <ChevronDown className={`w-3 h-3 text-neutral-500 group-hover:text-neutral-300 transition-transform duration-200 ${collapsed.network ? '-rotate-90' : ''}`} />
-        </div>
+        </button>
         <button
           type="button"
           onClick={(e) => {

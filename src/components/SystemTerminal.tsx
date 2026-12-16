@@ -345,6 +345,7 @@ export const SystemTerminal: React.FC<SystemTerminalProps> = ({ width = 320, con
 
   return (
     <aside
+      aria-label="System terminal"
       style={{ width }}
       className={`system-terminal-panel macos-sidebar-glass relative h-full shrink-0 flex flex-col border-l border-white/10 select-text ${
         dragOver ? 'ring-1 ring-inset ring-[#a3e635]/50' : ''

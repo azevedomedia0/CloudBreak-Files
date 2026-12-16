@@ -10,6 +10,7 @@ import { CloudAccount, AppNotification, FileCategory } from '../types';
 import { DateFilter, FileSortDirection, FileSortKey } from '../utils/filterFiles';
 import { NotificationPanel } from './NotificationPanel';
 import { FileInspectorIcon } from './file-browser/FileInspectorIcon';
+import { useDialogA11y } from '../a11y/useDialogA11y';
 
 export type MacViewMode = 'icons' | 'list' | 'columns' | 'gallery';
 
@@ -85,6 +86,16 @@ const DATE_OPTIONS: { id: DateFilter; label: string }[] = [
   { id: '7d', label: 'Past 7 days' },
   { id: '30d', label: 'Past 30 days' },
 ];
+
+/** Non-modal popover: focus moves in on open and returns to the trigger on close. */
+const PopoverDialog: React.FC<{ label: string; className: string; children: React.ReactNode }> = ({ label, className, children }) => {
+  const { dialogProps } = useDialogA11y({ label, modal: false });
+  return (
+    <div {...dialogProps} className={className}>
+      {children}
+    </div>
+  );
+};
 
 export const MacFinderToolbar: React.FC<MacFinderToolbarProps> = ({
   viewMode,
@@ -221,9 +232,11 @@ export const MacFinderToolbar: React.FC<MacFinderToolbarProps> = ({
 
       {/* Center: view modes + notifications / search / sort */}
       <div data-tauri-drag-region className="flex-1 flex items-center justify-center gap-2.5 min-w-0 px-2">
-        <div className="flex p-0.5 rounded-lg macos-segmented-pill shrink-0">
+        <div role="group" aria-label="View mode" className="flex p-0.5 rounded-lg macos-segmented-pill shrink-0">
           <button
             onClick={() => onViewModeChange('icons')}
+            type="button"
+            aria-pressed={viewMode === 'icons'}
             className={`p-1.5 rounded-md transition-all ${
               viewMode === 'icons' ? 'bg-white/15 text-white shadow-xs' : 'text-neutral-300 hover:text-neutral-100'
             }`}
@@ -233,6 +246,8 @@ export const MacFinderToolbar: React.FC<MacFinderToolbarProps> = ({
           </button>
           <button
             onClick={() => onViewModeChange('list')}
+            type="button"
+            aria-pressed={viewMode === 'list'}
             className={`p-1.5 rounded-md transition-all ${
               viewMode === 'list' ? 'bg-white/15 text-white shadow-xs' : 'text-neutral-300 hover:text-neutral-100'
             }`}
@@ -242,6 +257,8 @@ export const MacFinderToolbar: React.FC<MacFinderToolbarProps> = ({
           </button>
           <button
             onClick={() => onViewModeChange('columns')}
+            type="button"
+            aria-pressed={viewMode === 'columns'}
             className={`p-1.5 rounded-md transition-all ${
               viewMode === 'columns' ? 'bg-white/15 text-white shadow-xs' : 'text-neutral-300 hover:text-neutral-100'
             }`}
@@ -251,6 +268,8 @@ export const MacFinderToolbar: React.FC<MacFinderToolbarProps> = ({
           </button>
           <button
             onClick={() => onViewModeChange('gallery')}
+            type="button"
+            aria-pressed={viewMode === 'gallery'}
             className={`p-1.5 rounded-md transition-all ${
               viewMode === 'gallery' ? 'bg-white/15 text-white shadow-xs' : 'text-neutral-300 hover:text-neutral-100'
             }`}
@@ -305,6 +324,7 @@ export const MacFinderToolbar: React.FC<MacFinderToolbarProps> = ({
               onChange={e => onSearchChange(e.target.value)}
               placeholder={isTauri() ? 'Search This Mac' : 'Search'}
               title={isTauri() ? 'Search files across this Mac with Spotlight' : 'Search files'}
+              aria-label={isTauri() ? 'Search This Mac' : 'Search files'}
               className={`w-full bg-black/40 border rounded-lg pl-8.5 pr-9 py-1 text-sm font-medium text-neutral-100 placeholder-neutral-400 focus:outline-none focus:bg-black/60 transition-all font-sans ${
                 systemSearchActive
                   ? 'border-cyan-400/40 focus:border-cyan-400/60'
@@ -342,9 +362,8 @@ export const MacFinderToolbar: React.FC<MacFinderToolbarProps> = ({
             </button>
 
             {filterOpen && (
-              <div
-                role="dialog"
-                aria-label="Filter items"
+              <PopoverDialog
+                label="Filter items"
                 className="absolute right-0 top-[calc(100%+6px)] z-50 w-64 rounded-xl border border-white/12 bg-neutral-950/95 shadow-2xl shadow-black/50 backdrop-blur-xl overflow-hidden"
               >
                 <div className="flex items-center justify-between px-3 py-2 border-b border-white/8">
@@ -426,7 +445,7 @@ export const MacFinderToolbar: React.FC<MacFinderToolbarProps> = ({
                     {starredOnly && <Check className="w-3.5 h-3.5 text-cyan-300" />}
                   </button>
                 </div>
-              </div>
+              </PopoverDialog>
             )}
           </div>
 
@@ -454,9 +473,8 @@ export const MacFinderToolbar: React.FC<MacFinderToolbarProps> = ({
             </button>
 
             {sortOpen && (
-              <div
-                role="dialog"
-                aria-label="Sort items"
+              <PopoverDialog
+                label="Sort items"
                 className="absolute right-0 top-[calc(100%+6px)] z-50 w-56 rounded-xl border border-white/12 bg-neutral-950/95 shadow-2xl shadow-black/50 backdrop-blur-xl overflow-hidden"
               >
                 <div className="flex items-center justify-between px-3 py-2 border-b border-white/8">
@@ -523,7 +541,7 @@ export const MacFinderToolbar: React.FC<MacFinderToolbarProps> = ({
                     </button>
                   </div>
                 </div>
-              </div>
+              </PopoverDialog>
             )}
           </div>
         </div>

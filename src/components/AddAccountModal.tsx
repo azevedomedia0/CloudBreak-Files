@@ -10,6 +10,7 @@ import {
 } from '../services/cloud';
 import { AccessTokenGuide, isTokenProvider } from './cloud/AccessTokenGuide';
 import { buildCloudAccount } from '../utils/cloudAccount';
+import { useDialogA11y } from '../a11y/useDialogA11y';
 
 export interface MountedCloudResult {
   account: CloudAccount;
@@ -46,6 +47,8 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   const meta = useMemo(() => PROVIDERS.find(p => p.name === provider)!, [provider]);
+
+  const { dialogProps, titleId } = useDialogA11y({ onClose, active: isOpen });
 
   if (!isOpen) return null;
 
@@ -87,7 +90,10 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
+    <div
+      {...dialogProps}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4"
+    >
       <div className="app-modal-panel relative flex flex-col w-full max-w-lg bg-neutral-900 border border-neutral-800 rounded-xl overflow-hidden shadow-2xl max-h-[90vh]">
         <div className="flex items-center justify-between px-6 py-4 border-b border-neutral-800 bg-neutral-950/80 shrink-0">
           <div className="flex items-center gap-3">
@@ -95,7 +101,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
               <Cloud className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-neutral-100">
+              <h2 id={titleId} className="text-sm font-semibold text-neutral-100">
                 Connect Cloud Storage Provider
               </h2>
               <p className="text-xs text-neutral-400 mt-0.5">
@@ -103,7 +109,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
               </p>
             </div>
           </div>
-          <button
+          <button aria-label="Close"
             type="button"
             onClick={onClose}
             className="p-1.5 text-neutral-400 hover:text-neutral-200 hover:bg-neutral-800 rounded-lg"

@@ -58,7 +58,7 @@ export const FontPicker: React.FC<FontPickerProps> = ({
       <button
         type="button"
         title="Font"
-        aria-label="Font"
+        aria-label={`Font: ${value || DEFAULT_DOC_FONT}`}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={listId}

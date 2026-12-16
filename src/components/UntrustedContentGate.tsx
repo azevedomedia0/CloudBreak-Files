@@ -1,6 +1,7 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { ShieldAlert, ShieldOff, FileWarning, X } from '@/src/icons';
 import type { ContentSafetyReport } from '../utils/contentSafety';
+import { useDialogA11y } from '../a11y/useDialogA11y';
 
 export interface UntrustedContentGateProps {
   fileName: string;
@@ -22,17 +23,7 @@ export const UntrustedContentGate: React.FC<UntrustedContentGateProps> = ({
   onConfirm,
   onDeny,
 }) => {
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onDeny();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onDeny]);
+  const { dialogProps, titleId } = useDialogA11y({ onClose: onDeny, active: isOpen });
 
   if (!isOpen) return null;
 
@@ -40,11 +31,10 @@ export const UntrustedContentGate: React.FC<UntrustedContentGateProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 backdrop-blur-md p-4 animate-fadeIn"
+      {...dialogProps}
       role="alertdialog"
-      aria-modal="true"
-      aria-labelledby="untrusted-gate-title"
       aria-describedby="untrusted-gate-desc"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 backdrop-blur-md p-4 animate-fadeIn"
     >
       <div
         className="app-modal-panel w-full max-w-md rounded-2xl overflow-hidden macos-window shadow-2xl border border-white/10"
@@ -53,7 +43,7 @@ export const UntrustedContentGate: React.FC<UntrustedContentGateProps> = ({
         <div className="flex items-center justify-between px-4 py-3 macos-toolbar-glass border-b border-white/8">
           <div className="flex items-center gap-2 min-w-0">
             <ShieldAlert className={`w-4 h-4 shrink-0 ${severity === 'high' ? 'text-amber-400' : 'text-orange-300'}`} />
-            <span id="untrusted-gate-title" className="text-xs font-semibold text-neutral-100 truncate">
+            <span id={titleId} className="text-xs font-semibold text-neutral-100 truncate">
               Untrusted external content
             </span>
           </div>

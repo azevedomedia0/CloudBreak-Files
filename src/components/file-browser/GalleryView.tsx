@@ -6,6 +6,8 @@ import { SelectionAccent, SELECTION_CLASSES } from '../../utils/selectionAccent'
 import { setFileDragData } from '../../utils/fileDrag';
 import { FileThumbnail } from './FileThumbnail';
 import { HoverSelectCheckbox } from './HoverSelectCheckbox';
+import { navItemProps, useNavTabStop } from '../../a11y/itemNavigation';
+import { scrollBehavior } from '../../a11y/useReducedMotion';
 
 export interface GalleryViewProps {
   accent: SelectionAccent;
@@ -25,6 +27,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
   accent, files, selectedFile, selectedIds, onSelectFile, onEditPhoto, onOpenDocument, onFileContextMenu, toggleSelectOne,
 }) => {
   const reelRef = useRef<HTMLDivElement>(null);
+  const tabStopId = useNavTabStop();
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
 
@@ -58,14 +61,14 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
     const el = reelRef.current;
     if (!el) return;
     const active = el.querySelector<HTMLElement>(`[data-file-id="${selectedFile.id}"]`);
-    active?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+    active?.scrollIntoView({ behavior: scrollBehavior(), inline: 'nearest', block: 'nearest' });
     // After scroll settles, refresh arrow visibility.
     const t = window.setTimeout(updateScrollEdges, 320);
     return () => window.clearTimeout(t);
   }, [selectedFile.id, updateScrollEdges]);
 
   const scrollByDir = (dir: -1 | 1) => {
-    reelRef.current?.scrollBy({ left: dir * SCROLL_STEP, behavior: 'smooth' });
+    reelRef.current?.scrollBy({ left: dir * SCROLL_STEP, behavior: scrollBehavior() });
   };
 
   return (
@@ -103,6 +106,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
         <div className="absolute top-4 right-4 flex items-center gap-2">
           {selectedFile.category === 'photo' && (
             <button
+              type="button"
               onClick={() => onEditPhoto(selectedFile)}
               className="px-3 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-neutral-950 font-bold text-xs flex items-center gap-1.5 shadow-lg"
             >
@@ -112,6 +116,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
           )}
           {isEditableDocument(selectedFile) && (
             <button
+              type="button"
               onClick={() => onOpenDocument(selectedFile)}
               className="px-3 py-1.5 rounded-lg bg-[#0060df] hover:bg-[#0250bb] text-white font-bold text-xs flex items-center gap-1.5 shadow-lg"
             >
@@ -149,6 +154,11 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
 
         <div
           ref={reelRef}
+          role="listbox"
+          aria-label="Files"
+          aria-orientation="horizontal"
+          aria-multiselectable="true"
+          data-nav-mode="grid"
           className="gallery-scrubber h-full overflow-x-auto overflow-y-hidden flex gap-3 p-2.5 pb-1"
         >
           {files.map(file => {
@@ -158,11 +168,13 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
               <div
                 key={file.id}
                 data-file-id={file.id}
+                {...navItemProps(tabStopId, file.id, isActive || isSelected)}
+                aria-label={file.name}
                 draggable
                 onDragStart={e => setFileDragData(e.dataTransfer, file)}
                 onClick={() => onSelectFile(file)}
                 onContextMenu={event => onFileContextMenu(file, event)}
-                className={`group h-[calc(100%-6px)] aspect-video rounded-lg border shrink-0 cursor-pointer relative transition-all overflow-hidden ${
+                className={`group h-[calc(100%-6px)] aspect-video rounded-lg border shrink-0 cursor-pointer relative transition-all overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-sky-300 ${
                   isActive
                     ? SELECTION_CLASSES[accent].galleryRing
                     : isSelected

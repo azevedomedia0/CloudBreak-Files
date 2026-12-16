@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronRight, Check } from '@/src/icons';
+import { useMenuKeyboard } from '../../a11y/useMenuKeyboard';
+import { MenuItem, MenuSeparator, SubmenuItem } from './MenuParts';
 import { FileItem } from '../../types';
 import { isEditableDocument, isMacAppBundle, isPdfDocument } from '../../utils/documentKind';
 import { isZipArchive } from '../../utils/unzipArchive';
@@ -48,6 +49,8 @@ export const FileContextMenu: React.FC<FileContextMenuProps> = ({
   const [flipSubmenu, setFlipSubmenu] = useState(false);
   const [submenu, setSubmenu] = useState<'open' | 'tags' | null>(null);
   const multiple = targets.length > 1;
+  const menuLabel = multiple ? `Actions for ${targets.length} items` : `Actions for ${file.name}`;
+  const onMenuKeyDown = useMenuKeyboard(menuRef, onClose);
 
   useLayoutEffect(() => {
     const el = menuRef.current;
@@ -109,10 +112,15 @@ export const FileContextMenu: React.FC<FileContextMenuProps> = ({
     <div
       ref={menuRef}
       role="menu"
+      aria-label={menuLabel}
+      data-menu-scope
       className="app-modal-panel fixed z-[80] min-w-[220px] p-1 rounded-lg border border-white/15 bg-neutral-800/95 text-neutral-100 shadow-2xl backdrop-blur-xl"
       style={{ left: pos.x, top: pos.y }}
       onMouseDown={event => event.stopPropagation()}
-      onKeyDown={event => event.stopPropagation()}
+      onKeyDown={event => {
+        onMenuKeyDown(event);
+        event.stopPropagation();
+      }}
       onContextMenu={event => event.preventDefault()}
     >
       <MenuItem label="Open" onClick={() => run(() => onOpen(file))} />
@@ -131,14 +139,14 @@ export const FileContextMenu: React.FC<FileContextMenuProps> = ({
         <MenuItem label="Unzip / Extract" onClick={() => run(() => onUnzip(file))} />
       )}
 
-      <Separator />
+      <MenuSeparator />
       <MenuItem label="Move to Trash" onClick={() => run(() => onTrash(targets))} />
-      <Separator />
+      <MenuSeparator />
       <MenuItem label="Get Info" shortcut="⌘I" onClick={() => run(() => onGetInfo(file))} />
       <MenuItem label="Rename" disabled={multiple} onClick={() => run(() => onRename(file))} />
       <MenuItem label="Duplicate" shortcut="⌘D" onClick={() => run(() => onDuplicate(targets))} />
-      <MenuItem label="Quick Look" shortcut="Space" onClick={() => run(() => onQuickLook(file))} />
-      <Separator />
+      <MenuItem label="Quick Look" shortcut="⌘Y" onClick={() => run(() => onQuickLook(file))} />
+      <MenuSeparator />
       <MenuItem label="Copy" shortcut="⌘C" onClick={() => run(() => onCopy(targets))} />
       <MenuItem label="Share…" onClick={() => run(() => onShare(file))} />
       {onToggleEncrypt && !multiple && (
@@ -147,7 +155,7 @@ export const FileContextMenu: React.FC<FileContextMenuProps> = ({
           onClick={() => run(() => onToggleEncrypt(file))}
         />
       )}
-      <Separator />
+      <MenuSeparator />
       <SubmenuItem
         label="Tags"
         open={submenu === 'tags'}
@@ -220,51 +228,3 @@ export const FileRenameField: React.FC<{
     />
   );
 };
-
-const Separator = () => <div className="my-1 h-px bg-white/10" />;
-
-const MenuItem: React.FC<{
-  label: string;
-  shortcut?: string;
-  disabled?: boolean;
-  checked?: boolean;
-  onClick: () => void;
-}> = ({ label, shortcut, disabled, checked, onClick }) => (
-  <button
-    type="button"
-    role="menuitem"
-    disabled={disabled}
-    onClick={onClick}
-    className="group w-full flex items-center gap-2 px-2.5 py-[3px] rounded text-left text-[13px] text-neutral-100 hover:bg-[#0a84ff] hover:text-white disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-neutral-100"
-  >
-    <span className="w-3.5 shrink-0">{checked && <Check className="w-3.5 h-3.5" />}</span>
-    <span className="flex-1 truncate">{label}</span>
-    {shortcut && <span className="text-[11px] text-neutral-400 group-hover:text-white/80 group-disabled:text-neutral-500">{shortcut}</span>}
-  </button>
-);
-
-const SubmenuItem: React.FC<{
-  label: string;
-  open: boolean;
-  flip: boolean;
-  onOpen: () => void;
-  onClose: () => void;
-  children: React.ReactNode;
-}> = ({ label, open, flip, onOpen, onClose, children }) => (
-  <div className="relative" onMouseEnter={onOpen} onMouseLeave={onClose}>
-    <button
-      type="button"
-      role="menuitem"
-      className={`w-full flex items-center gap-2 px-2.5 py-[3px] rounded text-left text-[13px] ${open ? 'bg-[#0a84ff] text-white' : 'text-neutral-100'}`}
-    >
-      <span className="w-3.5 shrink-0" />
-      <span className="flex-1">{label}</span>
-      <ChevronRight className="w-3.5 h-3.5" />
-    </button>
-    {open && (
-      <div className={`app-modal-panel absolute top-0 min-w-[180px] p-1 rounded-lg border border-white/15 bg-neutral-800/95 shadow-2xl backdrop-blur-xl ${flip ? 'right-full mr-1' : 'left-full ml-1'}`}>
-        {children}
-      </div>
-    )}
-  </div>
-);

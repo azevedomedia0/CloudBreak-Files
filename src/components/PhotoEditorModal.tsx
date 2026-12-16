@@ -9,6 +9,7 @@ import { photoResultToDataUrl, renderPhotoNative } from '../services/mediaBridge
 import { PhotoNav, PhotoNavArrows } from './PhotoNavArrows';
 import { EditPhotoIcon } from './file-browser/EditPhotoIcon';
 import { logError, logWarn, reportUserError } from '../utils/logger';
+import { useDialogA11y } from '../a11y/useDialogA11y';
 
 interface PhotoEditorModalProps {
   file: FileItem;
@@ -422,11 +423,6 @@ export const PhotoEditorModal: React.FC<PhotoEditorModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && cropMode) {
-        e.preventDefault();
-        cancelCropMode();
-        return;
-      }
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key === 'z' && !e.shiftKey) {
@@ -751,10 +747,18 @@ export const PhotoEditorModal: React.FC<PhotoEditorModalProps> = ({
     link.click();
   };
 
+  const { dialogProps, titleId } = useDialogA11y({
+    onClose: () => (cropMode ? cancelCropMode() : onClose()),
+    active: isOpen,
+  });
+
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-2 sm:p-4">
+    <div
+      {...dialogProps}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-2 sm:p-4"
+    >
       <div className="app-modal-panel relative flex flex-col w-full h-[95vh] max-w-7xl bg-neutral-900 border border-neutral-800 rounded-xl overflow-hidden shadow-2xl">
         
         {/* Top Header */}
@@ -765,7 +769,7 @@ export const PhotoEditorModal: React.FC<PhotoEditorModalProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold text-neutral-100 truncate max-w-md">
+                <h2 id={titleId} className="text-sm font-semibold text-neutral-100 truncate max-w-md">
                   {file.name}
                 </h2>
               </div>
@@ -816,7 +820,7 @@ export const PhotoEditorModal: React.FC<PhotoEditorModalProps> = ({
               <span>Save Changes</span>
             </button>
 
-            <button
+            <button aria-label="Close"
               onClick={onClose}
               className="p-1.5 text-neutral-400 hover:text-neutral-200 hover:bg-neutral-800 rounded-lg ml-2"
             >
@@ -951,7 +955,7 @@ export const PhotoEditorModal: React.FC<PhotoEditorModalProps> = ({
                 </div>
 
                 <div className="flex items-center gap-0.5">
-                  <button
+                  <button aria-label="Zoom out"
                     type="button"
                     onClick={() => setZoomLevel(Math.max(25, zoomLevel - 25))}
                     className="p-0.5 hover:text-white rounded-md"
@@ -959,7 +963,7 @@ export const PhotoEditorModal: React.FC<PhotoEditorModalProps> = ({
                     <ZoomOut className="w-4.5 h-4.5" />
                   </button>
                   <span className="w-9 text-center font-mono text-neutral-300 text-[11px]">{zoomLevel}%</span>
-                  <button
+                  <button aria-label="Zoom in"
                     type="button"
                     onClick={() => setZoomLevel(Math.min(300, zoomLevel + 25))}
                     className="p-0.5 hover:text-white rounded-md"
@@ -1473,6 +1477,7 @@ const AdjustmentSlider: React.FC<AdjustmentSliderProps> = ({ label, value, min, 
       </div>
       <input
         type="range"
+        aria-label={label}
         min={min}
         max={max}
         value={value}

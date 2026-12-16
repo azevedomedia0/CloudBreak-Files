@@ -19,6 +19,7 @@ import {
   saveProfile,
 } from '../utils/appPreferences';
 import { fullDiskAccessGranted, requestFullDiskAccess } from '../services/permissionsBridge';
+import { useDialogA11y } from '../a11y/useDialogA11y';
 
 export interface UserProfile {
   name: string;
@@ -89,6 +90,8 @@ const FILES_AND_FOLDERS = [
 const TAB_ACTIVE = 'bg-sky-500/20 text-sky-200 border border-sky-400/30 shadow-xs';
 const TAB_IDLE = 'text-neutral-400 hover:text-neutral-200 hover:bg-white/5';
 
+const PrefLabelContext = React.createContext<string | undefined>(undefined);
+
 function Toggle({
   on,
   onChange,
@@ -100,11 +103,13 @@ function Toggle({
 }) {
   const onCls =
     accent === 'cyan' ? 'bg-cyan-500' : accent === 'amber' ? 'bg-amber-500' : 'bg-sky-500';
+  const labelId = React.useContext(PrefLabelContext);
   return (
     <button
       type="button"
       role="switch"
       aria-checked={on}
+      aria-labelledby={labelId}
       onClick={onChange}
       className={`relative w-10 h-5 rounded-full transition-colors shrink-0 ${on ? onCls : 'bg-neutral-700'}`}
     >
@@ -126,13 +131,16 @@ function PrefRow({
   description: string;
   children: React.ReactNode;
 }) {
+  const labelId = React.useId();
   return (
     <div className="p-3.5 rounded-xl bg-white/5 border border-white/5 flex items-center justify-between gap-4">
       <div className="min-w-0">
-        <div className="text-xs font-semibold text-white">{title}</div>
+        <div id={labelId} className="text-xs font-semibold text-white">{title}</div>
         <div className="text-[11px] text-neutral-400 mt-0.5">{description}</div>
       </div>
-      <div className="shrink-0">{children}</div>
+      <div className="shrink-0">
+        <PrefLabelContext.Provider value={labelId}>{children}</PrefLabelContext.Provider>
+      </div>
     </div>
   );
 }
@@ -188,6 +196,8 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
       setFdaGranted(null);
     }
   }, [isOpen, userProfile, preferencesProp]);
+
+  const { dialogProps, titleId } = useDialogA11y({ onClose: () => handleDismiss(), active: isOpen });
 
   if (!isOpen) return null;
 
@@ -265,7 +275,10 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-fadeIn">
+    <div
+      {...dialogProps}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-fadeIn"
+    >
       <div className="app-modal-panel relative flex flex-col w-full max-w-2xl bg-neutral-900 border border-white/10 rounded-2xl overflow-hidden shadow-2xl macos-glass-card max-h-[min(860px,92vh)]">
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10 bg-neutral-950/80 shrink-0">
           <div className="flex items-center gap-2.5">
@@ -273,7 +286,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
               <Settings className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-white tracking-tight">Profile & App Settings</h2>
+              <h2 id={titleId} className="text-sm font-semibold text-white tracking-tight">Profile & App Settings</h2>
               <p className="text-[10px] text-neutral-400 font-mono">CloudBreak Files Preferences</p>
             </div>
           </div>
@@ -377,8 +390,9 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
 
               <div className="space-y-3">
                 <div>
-                  <label className="text-xs font-medium text-neutral-300 block mb-1.5">Display name</label>
+                  <label htmlFor="profile-display-name" className="text-xs font-medium text-neutral-300 block mb-1.5">Display name</label>
                   <input
+                    id="profile-display-name"
                     type="text"
                     value={name}
                     onChange={e => setName(e.target.value)}
@@ -386,8 +400,9 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-medium text-neutral-300 block mb-1.5">Email</label>
+                  <label htmlFor="profile-email" className="text-xs font-medium text-neutral-300 block mb-1.5">Email</label>
                   <input
+                    id="profile-email"
                     type="email"
                     value={email}
                     onChange={e => setEmail(e.target.value)}
@@ -437,7 +452,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                 <Toggle on={prefs.showTransferSpeeds} onChange={() => patchPrefs('showTransferSpeeds', !prefs.showTransferSpeeds)} />
               </PrefRow>
 
-              <PrefRow title="Reduce motion" description="Limit animations and pulsing status indicators">
+              <PrefRow title="Reduce motion" description="Limit animations and pulsing status indicators. Your system Reduce Motion setting is always honored.">
                 <Toggle on={prefs.reduceMotion} onChange={() => patchPrefs('reduceMotion', !prefs.reduceMotion)} />
               </PrefRow>
 
@@ -775,7 +790,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
             <button
               type="button"
               onClick={() => handleSave()}
-              className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-white shadow-lg shadow-sky-500/25 transition-all"
+              className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-sky-700 hover:bg-sky-600 text-white shadow-lg shadow-sky-500/25 transition-all"
             >
               Save & Apply
             </button>

@@ -10,6 +10,9 @@ import { SelectionAccent, SELECTION_CLASSES } from '../../utils/selectionAccent'
 import { formatTimecode } from '../../utils/format';
 import { setFileDragData } from '../../utils/fileDrag';
 import { useProgressiveItems } from '../../hooks/useProgressiveItems';
+import { navItemProps, useNavTabStop } from '../../a11y/itemNavigation';
+
+export const NAV_MORE_EVENT = 'cloudbreak:nav-more';
 
 /** Badge only when duration is already known — avoids a hidden <video> per tile. */
 const MediaDurationBadge: React.FC<{ file: FileItem }> = ({ file }) => {
@@ -55,6 +58,15 @@ export const IconsView: React.FC<IconsViewProps> = ({
     48,
   );
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const tabStopId = useNavTabStop();
+
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid || !hasMore) return;
+    grid.addEventListener(NAV_MORE_EVENT, showMore);
+    return () => grid.removeEventListener(NAV_MORE_EVENT, showMore);
+  }, [hasMore, showMore]);
 
   useEffect(() => {
     if (!hasMore) return;
@@ -72,6 +84,12 @@ export const IconsView: React.FC<IconsViewProps> = ({
 
   return (
     <div
+      ref={gridRef}
+      role="listbox"
+      aria-label="Files"
+      aria-multiselectable="true"
+      aria-orientation="horizontal"
+      data-nav-mode="grid"
       className="grid gap-x-3 gap-y-5"
       style={{
         gridTemplateColumns: `repeat(auto-fill, minmax(${Math.round(140 * (iconScale / 100))}px, 1fr))`,
@@ -98,6 +116,8 @@ export const IconsView: React.FC<IconsViewProps> = ({
         return (
           <div
             key={file.id}
+            {...navItemProps(tabStopId, file.id, isSelected || isCurrent)}
+            aria-label={file.name}
             draggable
             onDragStart={e => setFileDragData(e.dataTransfer, file)}
             onClick={() => onSelectFile(file)}
@@ -111,7 +131,7 @@ export const IconsView: React.FC<IconsViewProps> = ({
               else if (isEditableDocument(file)) onOpenDocument(file);
               else onOpenQuickLook();
             }}
-            className={`group relative rounded-xl px-2 pt-3 pb-2 transition-all cursor-pointer [content-visibility:auto] [contain-intrinsic-size:180px] ${
+            className={`group relative rounded-xl px-2 pt-3 pb-2 transition-all cursor-pointer scroll-mt-10 outline-none focus-visible:ring-2 focus-visible:ring-sky-300 [content-visibility:auto] [contain-intrinsic-size:180px] ${
               isCurrent
                 ? SELECTION_CLASSES[accent].card
                 : isSelected
@@ -165,7 +185,7 @@ export const IconsView: React.FC<IconsViewProps> = ({
       {hasMore && (
         <div
           ref={sentinelRef}
-          className="col-span-full flex items-center justify-center py-4 text-[11px] text-neutral-500"
+          className="col-span-full flex items-center justify-center py-4 text-[11px] text-neutral-400"
           aria-hidden
         >
           Showing {shownCount} of {totalCount}…

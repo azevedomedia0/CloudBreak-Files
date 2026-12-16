@@ -222,7 +222,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }
 
   return (
-    <aside 
+    <aside
+      aria-label="Sidebar"
       style={{ width: `${width}px` }}
       className="macos-sidebar-glass flex flex-col h-full min-h-0 select-none shrink-0 text-xs overflow-hidden transition-[width] duration-200 ease-out"
     >

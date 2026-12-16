@@ -21,6 +21,8 @@ import { FILE_MENU_ACTION_EVENT, FileMenuActionDetail } from '../utils/fileMenuB
 import { previewBridge } from '../services/previewBridge';
 import type { SwarmStatus } from '../services/p2pBridge';
 import { AudioPlayerBar } from './AudioPlayerBar';
+import { NAV_KEYS, NavContext, NavKey, collectNavEntries, findNavTarget, navModeOf } from '../a11y/itemNavigation';
+import { NAV_MORE_EVENT } from './file-browser/IconsView';
 
 interface FileBrowserProps {
   files: FileItem[];
@@ -124,6 +126,8 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
   const [renamingFolder, setRenamingFolder] = useState<{ folder: FolderItem; x: number; y: number } | null>(null);
   const [infoFileId, setInfoFileId] = useState<string | null>(null);
   const [infoFolderId, setInfoFolderId] = useState<string | null>(null);
+  const [navFocusId, setNavFocusId] = useState<string | null>(null);
+  const rangeAnchorRef = useRef<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const browseScrollRef = useRef<HTMLDivElement>(null);
 
@@ -179,8 +183,35 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
 
   const selectFile = (file: FileItem) => {
     onSelectFile(file);
-    rootRef.current?.focus({ preventScroll: true });
+    const root = rootRef.current;
+    if (root && !root.contains(document.activeElement)) root.focus({ preventScroll: true });
   };
+
+  const visibleNavIds = useMemo(() => {
+    if (viewMode === 'gallery') return files.map(f => f.id);
+    if (viewMode === 'columns') {
+      const columnFolders = folders.filter(f => (f.accountId === 'all' ? !f.parentId : true));
+      return [...columnFolders.map(f => f.id), ...files.map(f => f.id)];
+    }
+    if (groupByLocation && locationSections.length > 0) {
+      return locationSections.flatMap(section => [
+        ...section.subfolders.map(f => f.id),
+        ...section.files.map(f => f.id),
+      ]);
+    }
+    return [...browseSubfolders.map(f => f.id), ...files.map(f => f.id)];
+  }, [viewMode, files, folders, groupByLocation, locationSections, browseSubfolders]);
+
+  const tabStopId = useMemo(() => {
+    if (navFocusId && visibleNavIds.includes(navFocusId)) return navFocusId;
+    if (viewMode === 'gallery') return selectedFile?.id ?? null;
+    if (selectedFileId && visibleNavIds.includes(selectedFileId)) return selectedFileId;
+    return visibleNavIds[0] ?? null;
+  }, [navFocusId, visibleNavIds, viewMode, selectedFile?.id, selectedFileId]);
+
+  useEffect(() => {
+    setNavFocusId(null);
+  }, [selectedFileId]);
 
   const targetsFor = (file: FileItem) => (
     selectedIds.has(file.id) && selectedIds.size > 1
@@ -244,6 +275,14 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
     setRenamingFolder(null);
     if (!selectedIds.has(folder.id)) setSelectedIds(new Set([folder.id]));
     setFolderMenu({ folder, x: event.clientX, y: event.clientY });
+  };
+
+  const openFolderContextMenuAt = (folder: FolderItem, x: number, y: number) => {
+    setContextMenu(null);
+    setRenaming(null);
+    setRenamingFolder(null);
+    if (!selectedIds.has(folder.id)) setSelectedIds(new Set([folder.id]));
+    setFolderMenu({ folder, x, y });
   };
 
   const folderTargetsFor = (folder: FolderItem) => (
@@ -376,10 +415,118 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
     );
   };
 
+  const onItemKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const itemEl = (event.target as HTMLElement).closest<HTMLElement>('[data-nav-item]');
+    if (!itemEl || event.target !== itemEl || event.nativeEvent.isComposing) return;
+    const id = itemEl.dataset.navId ?? '';
+    const file = files.find(item => item.id === id);
+    const folder = file ? undefined : folders.find(item => item.id === id);
+    if (!file && !folder) return;
+    const meta = event.metaKey || event.ctrlKey;
+    const consume = () => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+
+    if (NAV_KEYS.has(event.key) && !meta && !event.altKey) {
+      const viewport = browseScrollRef.current;
+      if (!viewport) return;
+      const { elements, entries } = collectNavEntries(viewport);
+      const from = elements.indexOf(itemEl);
+      const target = findNavTarget(entries, from, event.key as NavKey, navModeOf(itemEl));
+      consume();
+      if (target < 0) {
+        if (event.key === 'ArrowDown' || event.key === 'End') {
+          viewport.querySelectorAll('[data-nav-mode]').forEach(el => el.dispatchEvent(new CustomEvent(NAV_MORE_EVENT)));
+        }
+        return;
+      }
+      const nextEl = elements[target];
+      const nextId = entries[target].id;
+      nextEl.focus();
+      if (event.shiftKey) {
+        const anchorId = rangeAnchorRef.current ?? id;
+        rangeAnchorRef.current = anchorId;
+        const anchorIndex = entries.findIndex(entry => entry.id === anchorId);
+        const [lo, hi] = [Math.min(anchorIndex, target), Math.max(anchorIndex, target)];
+        setSelectedIds(new Set(entries.slice(lo, hi + 1).map(entry => entry.id)));
+      } else {
+        rangeAnchorRef.current = null;
+      }
+      const nextFile = files.find(item => item.id === nextId);
+      if (nextFile) selectFile(nextFile);
+      return;
+    }
+
+    switch (event.key) {
+      case 'Enter':
+        consume();
+        if (file) openFile(file);
+        else itemEl.click();
+        return;
+      case ' ':
+        if (meta) return;
+        consume();
+        rangeAnchorRef.current = id;
+        setSelectedIds(prev => {
+          const next = new Set(prev);
+          if (next.has(id)) next.delete(id);
+          else next.add(id);
+          return next;
+        });
+        return;
+      case 'ContextMenu':
+      case 'F10': {
+        if (event.key === 'F10' && !event.shiftKey) return;
+        consume();
+        const rect = itemEl.getBoundingClientRect();
+        const x = rect.left + Math.min(rect.width / 2, 48);
+        const y = rect.top + Math.min(rect.height / 2, 48);
+        if (file) openContextMenuAt(file, x, y);
+        else if (folder) openFolderContextMenuAt(folder, x, y);
+        return;
+      }
+      case 'F2': {
+        consume();
+        const rect = itemEl.getBoundingClientRect();
+        if (file) setRenaming({ file, x: rect.left, y: rect.top + rect.height / 2 });
+        else if (folder) setRenamingFolder({ folder, x: rect.left, y: rect.top + rect.height / 2 });
+        return;
+      }
+      case 'Delete':
+        if (meta) return;
+        consume();
+        if (file) trashFiles(targetsFor(file));
+        else if (folder) onDeleteFolders(folderTargetsFor(folder));
+        return;
+      case 'a':
+      case 'A':
+        if (!meta) return;
+        consume();
+        setSelectedIds(new Set(visibleNavIds));
+        return;
+      case 'y':
+      case 'Y':
+        if (!meta || !file) return;
+        consume();
+        quickLook(file);
+        return;
+      case 'Escape':
+        if (selectedIds.size === 0) return;
+        consume();
+        rangeAnchorRef.current = null;
+        setSelectedIds(new Set());
+        return;
+      default:
+        return;
+    }
+  };
+
   const onBrowserKeyDown = (event: React.KeyboardEvent) => {
-    if (contextMenu || renaming || infoFileId) return;
+    if (contextMenu || folderMenu || renaming || renamingFolder || infoFileId || infoFolderId) return;
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
-    const file = files.find(item => item.id === selectedFileId);
+    const focusedId = (event.target as HTMLElement).closest<HTMLElement>('[data-nav-id]')?.dataset.navId;
+    const file = files.find(item => item.id === (focusedId ?? selectedFileId));
     if (!file) return;
     const meta = event.metaKey || event.ctrlKey;
     const targets = targetsFor(file);
@@ -395,7 +542,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
     } else if (meta && (event.key === 'Backspace' || event.key === 'Delete')) {
       event.preventDefault();
       trashFiles(targets);
-    } else if (event.key === 'Enter' && targets.length === 1) {
+    } else if (event.key === 'F2' && targets.length === 1) {
       event.preventDefault();
       const rect = rootRef.current?.getBoundingClientRect();
       setRenaming({ file, x: (rect?.left ?? 80) + 48, y: (rect?.top ?? 80) + 48 });
@@ -405,7 +552,9 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
   return (
     <div
       ref={rootRef}
-      tabIndex={0}
+      tabIndex={-1}
+      role="main"
+      aria-label="Files"
       onKeyDown={onBrowserKeyDown}
       className={`${hugContent ? 'shrink-0 w-auto' : 'flex-1 min-w-0'} flex flex-col h-full overflow-hidden select-none relative outline-none`}
     >
@@ -414,7 +563,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
       {selectedIds.size > 0 && (() => {
         const selectedFileIds = Array.from(selectedIds).filter(id => files.some(f => f.id === id));
         return (
-        <div className="px-4 py-2 bg-sky-950/60 border-b border-sky-500/30 backdrop-blur-md flex items-center justify-between text-xs text-white z-20">
+        <div role="status" className="px-4 py-2 bg-sky-950/60 border-b border-sky-500/30 backdrop-blur-md flex items-center justify-between text-xs text-white z-20">
           <div className="flex items-center gap-3">
             <span className="font-semibold">{selectedIds.size} selected</span>
             <button
@@ -477,15 +626,21 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
       )}
 
       {/* Main Viewport Content based on macOS View Mode */}
+      <NavContext.Provider value={{ tabStopId }}>
       <div
         ref={browseScrollRef}
+        onKeyDown={onItemKeyDown}
+        onFocus={event => {
+          const id = (event.target as HTMLElement).closest<HTMLElement>('[data-nav-item]')?.dataset.navId;
+          if (id) setNavFocusId(id);
+        }}
         className={`flex-1 overflow-y-auto p-4 relative ${viewMode === 'columns' ? 'overflow-x-auto' : 'overflow-x-hidden'}`}
       >
         
         {files.length === 0 && browseSubfolders.length === 0 && !groupByLocation && (
           <div className="h-full flex flex-col items-center justify-center text-center p-8 text-neutral-400">
             <div className="w-16 h-16 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-neutral-500 mb-3 shadow-inner">
-              <Folder className="w-8 h-8" />
+              <Folder className="w-8 h-8" aria-hidden />
             </div>
             <p className="text-sm font-medium text-neutral-300">This directory is empty</p>
             <p className="text-xs text-neutral-400 mt-1 max-w-sm">
@@ -544,6 +699,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
         )}
 
       </div>
+      </NavContext.Provider>
 
       {playingAudioFile && (
         <AudioPlayerBar

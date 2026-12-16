@@ -65,6 +65,7 @@ import {
   WifiIcon as AnimatedWifiIcon,
   XIcon as AnimatedXIcon,
 } from 'lucide-animated';
+import { useReducedMotion } from '../a11y/useReducedMotion';
 
 type CompatIconProps = React.HTMLAttributes<HTMLElement> & {
   className?: string;
@@ -115,6 +116,7 @@ function adapt(Icon: React.ComponentType<any>) {
     { className, size, style, animateOnHover = true, ...rest },
     ref,
   ) {
+    const reducedMotion = useReducedMotion();
     const resolved =
       typeof size === 'number'
         ? size
@@ -128,7 +130,7 @@ function adapt(Icon: React.ComponentType<any>) {
         className={className}
         size={resolved}
         style={style}
-        animateOnHover={animateOnHover}
+        animateOnHover={animateOnHover && !reducedMotion}
         {...rest}
       />
     );

@@ -16,6 +16,7 @@ import {
 import './editorFonts';
 import { previewBridge } from '../../services/previewBridge';
 import { FontPicker } from './FontPicker';
+import { useDialogA11y } from '../../a11y/useDialogA11y';
 
 interface DocumentEditorModalProps {
   file: FileItem;
@@ -36,6 +37,7 @@ const fieldClass =
 const PdfDocumentViewer: React.FC<DocumentEditorModalProps> = ({
   file, isOpen, onClose, embedded = false,
 }) => {
+  const { dialogProps } = useDialogA11y({ onClose, active: isOpen && !embedded, label: `Document viewer: ${file.name}` });
   if (!isOpen) return null;
 
   const hasUrl = !!file.url && file.url !== '#';
@@ -57,6 +59,7 @@ const PdfDocumentViewer: React.FC<DocumentEditorModalProps> = ({
   return (
     <div
       data-document-editor
+      {...(embedded ? { role: 'main', 'aria-label': file.name } : dialogProps)}
       className={
         embedded
           ? 'doc-editor-shell relative flex-1 h-full w-full min-h-0 min-w-0 flex flex-col text-neutral-100 select-none overflow-hidden'
@@ -369,6 +372,12 @@ const RichTextDocumentEditor: React.FC<DocumentEditorModalProps> = ({
     document.addEventListener('selectionchange', sync);
     return () => document.removeEventListener('selectionchange', sync);
   }, []);
+
+  const { dialogProps } = useDialogA11y({
+    onClose: () => (confirmClose ? setConfirmClose(false) : requestClose()),
+    active: isOpen && !embedded,
+    label: `Document editor: ${file.name}`,
+  });
 
   if (!isOpen) return null;
 
@@ -725,6 +734,7 @@ const RichTextDocumentEditor: React.FC<DocumentEditorModalProps> = ({
   return (
     <div
       data-document-editor
+      {...(embedded ? { role: 'main', 'aria-label': file.name } : dialogProps)}
       onKeyDown={onEditorKeyDown}
       className={
         embedded
@@ -1051,7 +1061,7 @@ const RichTextDocumentEditor: React.FC<DocumentEditorModalProps> = ({
 
       <div className="flex-1 min-h-0 flex">
         {sidebarOpen && (
-          <aside className="w-56 shrink-0 overflow-y-auto border-r border-white/8 bg-neutral-950/60 p-3">
+          <aside aria-label="Document outline" className="w-56 shrink-0 overflow-y-auto border-r border-white/8 bg-neutral-950/60 p-3">
             <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-orange-300/70 mb-2">Outline</div>
             {outline.length === 0 && (
               <p className="text-xs text-neutral-500 leading-relaxed">Headings you add appear here for quick jumps.</p>
@@ -1075,7 +1085,7 @@ const RichTextDocumentEditor: React.FC<DocumentEditorModalProps> = ({
           </aside>
         )}
 
-        <div ref={scrollRef} className="flex-1 overflow-auto py-8 px-6">
+        <div ref={scrollRef} tabIndex={0} role="region" aria-label="Document page" className="flex-1 overflow-auto py-8 px-6">
           <div className="mx-auto" style={{ zoom: zoom / 100 }}>
             <div
               ref={richRef}
@@ -1102,18 +1112,29 @@ const RichTextDocumentEditor: React.FC<DocumentEditorModalProps> = ({
       </div>
 
       {confirmClose && (
-        <div className="absolute top-14 right-3 w-72 rounded-xl bg-neutral-900 border border-white/10 shadow-2xl p-3.5 text-sm">
-          <p className="text-neutral-200">This document has unsaved changes.</p>
+        <UnsavedChangesPrompt onKeepEditing={() => setConfirmClose(false)} onDiscard={onClose} />
+      )}
+    </div>
+  );
+};
+
+const UnsavedChangesPrompt: React.FC<{ onKeepEditing: () => void; onDiscard: () => void }> = ({ onKeepEditing, onDiscard }) => {
+  const { dialogProps, titleId } = useDialogA11y({ onClose: onKeepEditing, modal: false });
+  return (
+    <div
+      {...dialogProps}
+      role="alertdialog"
+      className="absolute top-14 right-3 w-72 rounded-xl bg-neutral-900 border border-white/10 shadow-2xl p-3.5 text-sm"
+    >
+          <p id={titleId} className="text-neutral-200">This document has unsaved changes.</p>
           <div className="mt-3 flex justify-end gap-2">
-            <button type="button" onClick={() => setConfirmClose(false)} className="h-8 px-2.5 rounded-lg hover:bg-white/8 text-xs text-neutral-300">
+            <button type="button" data-autofocus onClick={onKeepEditing} className="h-8 px-2.5 rounded-lg hover:bg-white/8 text-xs text-neutral-300">
               Keep editing
             </button>
-            <button type="button" onClick={onClose} className="h-8 px-2.5 rounded-lg bg-orange-500 text-neutral-950 text-xs font-semibold">
+            <button type="button" onClick={onDiscard} className="h-8 px-2.5 rounded-lg bg-orange-500 text-neutral-950 text-xs font-semibold">
               Discard
             </button>
           </div>
-        </div>
-      )}
     </div>
   );
 };

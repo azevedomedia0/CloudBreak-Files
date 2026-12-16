@@ -480,9 +480,9 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
           {!collapsedSections.general && (
             <div className="space-y-2 bg-black/25 p-2.5 rounded-xl border border-white/5">
               <div className="flex items-start justify-between gap-2">
-                <h3 className="text-sm font-semibold text-neutral-100 break-words leading-tight">
+                <h2 className="text-sm font-semibold text-neutral-100 break-words leading-tight">
                   {file.name}
-                </h3>
+                </h2>
               </div>
 
               <div className="flex items-center gap-2 text-xs text-neutral-400">
@@ -660,7 +660,6 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
                     : 'bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-400/30 text-cyan-300'
                 }`}
                 title={file.encryption.isEncrypted ? 'Decrypt with vault session key' : 'Encrypt with vault session key'}
-                aria-label={file.encryption.isEncrypted ? 'Decrypt' : 'Encrypt'}
               >
                 {file.encryption.isEncrypted ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
                 <span>{file.encryption.isEncrypted ? 'Decrypt with Vault' : 'Encrypt with Vault'}</span>

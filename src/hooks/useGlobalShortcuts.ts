@@ -24,6 +24,9 @@ export function useGlobalShortcuts(options: Options) {
         return;
       }
 
+      if (e.defaultPrevented) return;
+      if (e.target instanceof HTMLElement && e.target.closest('button, a, select, summary, [role="button"], [role="menuitem"], [role="option"], [role="row"], [role="switch"], [role="checkbox"]')) return;
+
       if (e.code === 'Space' && latest.current.canQuickLook) {
         e.preventDefault();
         latest.current.onToggleQuickLook();

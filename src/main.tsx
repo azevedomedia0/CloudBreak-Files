@@ -4,13 +4,16 @@ import { ErrorBoundary } from './components/boundaries/ErrorBoundary';
 import { installGlobalErrorLogging } from './utils/logger';
 import './fonts';
 import './index.css';
+import { MotionPreferences } from './a11y/MotionPreferences';
 
 installGlobalErrorLogging();
 
 createRoot(document.getElementById('root')!).render(
-  <ErrorBoundary name="CloudBreak Files" variant="app">
-    <App />
-  </ErrorBoundary>,
+  <MotionPreferences>
+    <ErrorBoundary name="CloudBreak Files" variant="app">
+      <App />
+    </ErrorBoundary>
+  </MotionPreferences>,
 );
 
 // Development builds only: the in-app self-test (see src/selftest.ts). Stripped from release bundles.

@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react';
+import React from 'react';
+import { useDialogA11y } from '../../a11y/useDialogA11y';
 import { X } from '@/src/icons';
 import { FileItem } from '../../types';
 import { fileExtension } from '../../utils/documentKind';
@@ -20,13 +21,7 @@ export const FileGetInfo: React.FC<{
   file: FileItem;
   onClose: () => void;
 }> = ({ file, onClose }) => {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const { dialogProps } = useDialogA11y({ onClose, label: `Info for ${file.name}` });
 
   const rows: [string, string][] = [
     ['Kind', fileKind(file)],
@@ -39,16 +34,14 @@ export const FileGetInfo: React.FC<{
   return (
     <div className="fixed inset-0 z-[75] flex items-start justify-center pt-[12vh]" onMouseDown={onClose}>
       <div
-        role="dialog"
-        aria-label={`Info for ${file.name}`}
+        {...dialogProps}
         className="w-[340px] rounded-xl border border-white/15 bg-neutral-900/95 text-neutral-100 shadow-2xl backdrop-blur-xl overflow-hidden"
         onMouseDown={event => event.stopPropagation()}
-        onKeyDown={event => event.stopPropagation()}
       >
         <div className="flex items-center justify-between px-3 py-2 border-b border-white/10 bg-neutral-950/80">
           <span className="text-[12px] font-medium text-neutral-300">Get Info</span>
           <button type="button" onClick={onClose} className="p-1 rounded hover:bg-white/10 text-neutral-400 hover:text-white" aria-label="Close">
-            <X className="w-3.5 h-3.5" />
+            <X className="w-3.5 h-3.5" aria-hidden />
           </button>
         </div>
         <div className="p-4">

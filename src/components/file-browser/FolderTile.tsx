@@ -6,6 +6,7 @@ import { useNearViewport } from '../../hooks/useNearViewport';
 import { FinderFolderIcon } from './FinderFolderIcon';
 import { HoverSelectCheckbox } from './HoverSelectCheckbox';
 import { SelectionAccent, SELECTION_CLASSES } from '../../utils/selectionAccent';
+import { navItemProps, useNavTabStop } from '../../a11y/itemNavigation';
 
 export interface FolderTileProps {
   folder: FolderItem;
@@ -43,6 +44,7 @@ export const FolderTile: React.FC<FolderTileProps> = ({
   const appPath = isAppFolder(folder) ? localPathFromFolderId(folder.id) : null;
   const [appIcon, setAppIcon] = useState<string | null>(null);
   const { ref, near } = useNearViewport<HTMLDivElement>('200px');
+  const tabStopId = useNavTabStop();
 
   useEffect(() => {
     if (!appPath || !previewBridge.available() || !near) {
@@ -70,17 +72,9 @@ export const FolderTile: React.FC<FolderTileProps> = ({
     return (
       <div
         ref={ref}
-        role="button"
-        tabIndex={0}
         onClick={launchOrOpen}
         onDoubleClick={launchOrOpen}
         onContextMenu={e => onContextMenu?.(folder, e)}
-        onKeyDown={e => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            launchOrOpen();
-          }
-        }}
         className="flex items-center gap-2.5 min-w-0 text-left w-full cursor-pointer"
         title={`Open ${folder.name}`}
       >
@@ -103,18 +97,12 @@ export const FolderTile: React.FC<FolderTileProps> = ({
   return (
     <div
       ref={ref}
-      role="button"
-      tabIndex={0}
+      {...navItemProps(tabStopId, folder.id, selected)}
+      aria-label={folder.name}
       onClick={launchOrOpen}
       onDoubleClick={launchOrOpen}
       onContextMenu={e => onContextMenu?.(folder, e)}
-      onKeyDown={e => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          launchOrOpen();
-        }
-      }}
-      className={`group relative rounded-xl px-2 pt-3 pb-2 transition-all cursor-pointer text-left w-full ${
+      className={`group relative rounded-xl px-2 pt-3 pb-2 transition-all cursor-pointer text-left w-full scroll-mt-10 outline-none focus-visible:ring-2 focus-visible:ring-sky-300 ${
         selected
           ? SELECTION_CLASSES[accent].cardMulti
           : 'hover:bg-white/5'

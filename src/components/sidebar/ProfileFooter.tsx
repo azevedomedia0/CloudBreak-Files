@@ -79,7 +79,6 @@ export const ProfileFooter: React.FC<ProfileFooterProps> = ({
       onClick={onOpenProfileSettings || onOpenVaultSecurity}
       className="w-full flex items-center justify-between p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/8 transition-all text-xs group text-left cursor-pointer"
       title="Profile & App Settings"
-      aria-label="Profile and App Settings"
     >
       <div className="flex items-center gap-2.5 min-w-0">
         <div className="relative shrink-0">

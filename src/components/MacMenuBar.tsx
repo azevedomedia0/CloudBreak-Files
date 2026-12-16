@@ -5,6 +5,7 @@ import {
   fileMenuActionLabel,
   type FileMenuAction,
 } from '../utils/fileMenuBus';
+import { useMenuKeyboard } from '../a11y/useMenuKeyboard';
 
 interface MacMenuBarProps {
   onOpenVaultSecurity: () => void;
@@ -30,6 +31,16 @@ const FILE_ITEMS: { action: FileMenuAction; shortcut?: string; needsSelection?: 
   { action: 'trash', shortcut: '⌘⌫', needsSelection: true, separatorAfter: true },
   { action: 'select-all', shortcut: '⌘A' },
 ];
+
+const MenuPanel: React.FC<{ label: string; className: string; onClose: () => void; children: React.ReactNode }> = ({ label, className, onClose, children }) => {
+  const ref = useRef<HTMLDivElement>(null);
+  const onKeyDown = useMenuKeyboard(ref, onClose);
+  return (
+    <div ref={ref} role="menu" aria-label={label} data-menu-scope onKeyDown={onKeyDown} className={className}>
+      {children}
+    </div>
+  );
+};
 
 export const MacMenuBar: React.FC<MacMenuBarProps> = ({
   onOpenVaultSecurity,
@@ -107,6 +118,8 @@ export const MacMenuBar: React.FC<MacMenuBarProps> = ({
               onMouseEnter={() => {
                 if (openMenu) setOpenMenu('file');
               }}
+              aria-haspopup="menu"
+              aria-expanded={openMenu === 'file'}
               className={`px-2 py-0.5 rounded transition-colors ${
                 openMenu === 'file' ? 'bg-sky-500/80 text-white' : 'hover:text-white'
               }`}
@@ -114,8 +127,9 @@ export const MacMenuBar: React.FC<MacMenuBarProps> = ({
               File
             </button>
             {openMenu === 'file' && (
-              <div
-                role="menu"
+              <MenuPanel
+                label="File"
+                onClose={() => setOpenMenu(null)}
                 className="app-modal-panel absolute left-0 top-full mt-0.5 z-[90] min-w-[240px] p-1 rounded-lg border border-white/15 bg-neutral-800/95 text-neutral-100 shadow-2xl backdrop-blur-xl"
               >
                 {FILE_ITEMS.map(item => (
@@ -125,7 +139,7 @@ export const MacMenuBar: React.FC<MacMenuBarProps> = ({
                       role="menuitem"
                       disabled={item.needsSelection && !hasSelection}
                       onClick={() => runFileAction(item.action)}
-                      className="w-full flex items-center justify-between gap-6 px-2.5 py-1 rounded-md text-left text-[12px] disabled:opacity-40 disabled:pointer-events-none hover:bg-sky-500/80 hover:text-white"
+                      className="w-full flex items-center justify-between gap-6 px-2.5 py-1 rounded-md text-left text-[12px] disabled:opacity-40 disabled:pointer-events-none hover:bg-sky-500/80 hover:text-white focus-visible:bg-sky-500/80 focus-visible:text-white focus-visible:outline-none"
                     >
                       <span>
                         {fileMenuActionLabel(
@@ -137,10 +151,10 @@ export const MacMenuBar: React.FC<MacMenuBarProps> = ({
                         <span className="text-[11px] text-neutral-400 tabular-nums">{item.shortcut}</span>
                       )}
                     </button>
-                    {item.separatorAfter && <div className="my-1 h-px bg-white/10" />}
+                    {item.separatorAfter && <div role="separator" className="my-1 h-px bg-white/10" />}
                   </React.Fragment>
                 ))}
-              </div>
+              </MenuPanel>
             )}
           </div>
           <span className="px-2 py-0.5 cursor-default opacity-50">Edit</span>

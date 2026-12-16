@@ -12,6 +12,7 @@ import {
   credentialStore,
 } from '../services/cloud';
 import { AccessTokenGuide, isTokenProvider } from './cloud/AccessTokenGuide';
+import { useDialogA11y } from '../a11y/useDialogA11y';
 
 export interface CloudSyncPayload {
   account: CloudAccount;
@@ -93,6 +94,8 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
     })();
     return () => { cancelled = true; };
   }, [account?.id]);
+
+  const { dialogProps, titleId } = useDialogA11y({ onClose, active: isOpen && !!account });
 
   if (!isOpen || !account) return null;
 
@@ -178,7 +181,10 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
   const pct = Math.min(100, Math.round((account.usedBytes / Math.max(account.totalBytes, 1)) * 100));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
+    <div
+      {...dialogProps}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150"
+    >
       <div className="app-modal-panel relative flex flex-col w-full max-w-xl bg-neutral-900 border border-neutral-800 rounded-2xl shadow-2xl overflow-hidden select-none">
         
         {/* Header */}
@@ -189,7 +195,7 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold text-white tracking-tight">
+                <h2 id={titleId} className="text-sm font-semibold text-white tracking-tight">
                   {account.name} Integration
                 </h2>
                 <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full font-medium flex items-center gap-1 ${
@@ -267,10 +273,10 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
 
               {/* Display Name */}
               <div>
-                <label className="text-xs font-medium text-neutral-300 block mb-1.5">
+                <label htmlFor="CloudProviderIntegrationModal-field-1" className="text-xs font-medium text-neutral-300 block mb-1.5">
                   Display Name
                 </label>
-                <input
+                <input id="CloudProviderIntegrationModal-field-1"
                   type="text"
                   value={accountName}
                   onChange={e => setAccountName(e.target.value)}
@@ -280,10 +286,10 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
 
               {/* Account Email / User ID */}
               <div>
-                <label className="text-xs font-medium text-neutral-300 block mb-1.5">
+                <label htmlFor="CloudProviderIntegrationModal-field-2" className="text-xs font-medium text-neutral-300 block mb-1.5">
                   Account Identifier / Email
                 </label>
-                <input
+                <input id="CloudProviderIntegrationModal-field-2"
                   type="text"
                   value={accountEmail}
                   onChange={e => setAccountEmail(e.target.value)}
@@ -293,10 +299,10 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
 
               {/* Provider Endpoint / WebDAV URL */}
               <div>
-                <label className="text-xs font-medium text-neutral-300 block mb-1.5">
+                <label htmlFor="CloudProviderIntegrationModal-field-3" className="text-xs font-medium text-neutral-300 block mb-1.5">
                   {account.provider === 'Nextcloud' ? 'WebDAV Server Endpoint URL' : 'API Gateway Endpoint'}
                 </label>
-                <input
+                <input id="CloudProviderIntegrationModal-field-3"
                   type="text"
                   value={serverEndpoint}
                   onChange={e => setServerEndpoint(e.target.value)}
@@ -306,10 +312,10 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
 
               {(account.provider === 'Nextcloud' || account.provider === 'MEGA Drive') && (
                 <div>
-                  <label className="text-xs font-medium text-neutral-300 block mb-1.5">
+                  <label htmlFor="CloudProviderIntegrationModal-field-4" className="text-xs font-medium text-neutral-300 block mb-1.5">
                     {account.provider === 'MEGA Drive' ? 'MEGA Email' : 'WebDAV Username'}
                   </label>
-                  <input
+                  <input id="CloudProviderIntegrationModal-field-4"
                     type="text"
                     value={username}
                     onChange={e => setUsername(e.target.value)}
@@ -408,7 +414,7 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
                   <div className="text-xs font-semibold text-neutral-200">Realtime Background Sync</div>
                   <div className="text-[11px] text-neutral-400">Stream file changes and P2P replicas automatically</div>
                 </div>
-                <button
+                <button aria-label="Automatic sync"
                   type="button"
                   onClick={() => setAutoSync(prev => !prev)}
                   className={`w-10 h-5 rounded-full transition-colors relative cursor-pointer ${autoSync ? 'bg-sky-500' : 'bg-neutral-700'}`}

@@ -22,6 +22,8 @@
 }
 
 @theme {
+  /* Secondary text: 5:1 or better on the dark surfaces (the stock #737373 is about 4:1). */
+  --color-neutral-500: #8a8a90;
   --color-neutral-700: #36363a;
   --color-neutral-750: #2a2a2e;
   --color-neutral-800: #202023;
@@ -36,6 +38,11 @@
     --font-mono: 'JetBrains Mono', SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
   
+  :focus-visible {
+    outline: 2px solid var(--color-sky-400);
+    outline-offset: 2px;
+  }
+
   body {
     font-family: var(--font-sans);
     color: #e5e5e5;
@@ -58,6 +65,13 @@
   ::-webkit-scrollbar-thumb:hover {
     background: rgba(255, 255, 255, 0.28);
   }
+}
+
+/* Dialog and menu roots take focus programmatically; the ring belongs on their controls. */
+[data-a11y-dialog]:focus,
+[data-a11y-dialog]:focus-visible,
+[data-menu-scope]:focus-visible {
+  outline: none;
 }
 
 /* macOS Liquid Glass Utilities */
@@ -459,7 +473,23 @@ html[data-theme="light"] .custom-range::-moz-range-thumb {
 .iina-range:hover::-webkit-slider-thumb,
 .iina-range:active::-webkit-slider-thumb { opacity: 1; }
 
-/* Settings → Reduce motion */
+/* Reduced motion: the OS setting (prefers-reduced-motion) or Settings → Reduce motion.
+   Spinners keep turning because they are the only sign that work is in progress. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .animate-spin {
+    animation-duration: 1.5s !important;
+    animation-iteration-count: infinite !important;
+  }
+}
+
 html.reduce-motion *,
 html.reduce-motion *::before,
 html.reduce-motion *::after {
@@ -467,6 +497,10 @@ html.reduce-motion *::after {
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
+}
+html.reduce-motion .animate-spin {
+  animation-duration: 1.5s !important;
+  animation-iteration-count: infinite !important;
 }
 
 /* —— Midnight: deep indigo-navy chrome —— */
@@ -624,7 +658,7 @@ html[data-theme="graphite"] .app-modal-panel {
 
 /* Finder source-list selection: solid system blue + white label */
 html[data-theme="graphite"] .bg-sky-500\/20 {
-  background-color: #0a84ff;
+  background-color: #0a6cdf;
   box-shadow: none;
 }
 html[data-theme="graphite"] .bg-sky-500\/20.text-sky-200,
@@ -691,10 +725,10 @@ html[data-theme="graphite"] .bg-white\/10 {
 
 /* Secondary labels closer to Finder’s #98989d */
 html[data-theme="graphite"] .text-neutral-400 {
-  color: #98989d;
+  color: #a1a1a6;
 }
 html[data-theme="graphite"] .text-neutral-500 {
-  color: #8e8e93;
+  color: #9a9aa0;
 }
 
 /* —— Light appearance: readable ink on gray surfaces (WCAG-minded) —— */

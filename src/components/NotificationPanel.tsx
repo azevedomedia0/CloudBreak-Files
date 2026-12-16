@@ -5,6 +5,7 @@ import {
 } from '@/src/icons';
 import { AppNotification } from '../types';
 import { formatBytes } from '../utils/format';
+import { useDialogA11y } from '../a11y/useDialogA11y';
 
 interface NotificationPanelProps {
   isOpen: boolean;
@@ -56,13 +57,10 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
   onClearNotification,
   onSelectLibrary,
 }) => {
-  const panelRef = useRef<HTMLDivElement>(null);
+  const { dialogProps, ref: panelRef } = useDialogA11y<HTMLDivElement>({ onClose, active: isOpen, modal: false, label: 'Alerts' });
   const [filter, setFilter] = useState<'all' | 'invites' | 'system'>('all');
 
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) onClose();
-    };
     const handleClickOutside = (e: MouseEvent) => {
       if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
         const target = e.target as HTMLElement;
@@ -70,14 +68,12 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
       }
     };
     if (isOpen) {
-      window.addEventListener('keydown', handleKeyDown);
       document.addEventListener('mousedown', handleClickOutside);
     }
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, panelRef]);
 
   if (!isOpen) return null;
 
@@ -94,7 +90,7 @@ export const NotificationPanel: React.FC<NotificationPanelProps> = ({
 
   return (
     <div
-      ref={panelRef}
+      {...dialogProps}
       className="notification-panel absolute right-0 top-full mt-2 w-72 sm:w-80 max-h-[70vh] flex flex-col bg-neutral-950 border border-neutral-800 rounded-xl shadow-2xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150"
     >
       <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10 bg-neutral-900 select-none">

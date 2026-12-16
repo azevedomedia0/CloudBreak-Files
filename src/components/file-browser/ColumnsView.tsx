@@ -12,6 +12,7 @@ import { VideosIcon } from './VideosIcon';
 import { SelectionAccent, SELECTION_CLASSES } from '../../utils/selectionAccent';
 import { formatBytes } from '../../utils/format';
 import { setFileDragData } from '../../utils/fileDrag';
+import { navItemProps, useNavTabStop } from '../../a11y/itemNavigation';
 
 export interface ColumnsViewProps {
   accent: SelectionAccent;
@@ -39,8 +40,10 @@ const COLUMN_WIDTH_CLASS = 'w-64';
 export const ColumnsView: React.FC<ColumnsViewProps> = ({
   accent, files, selectedFolder, selectedFileId, selectedIds, folders, totalSize,
   onSelectFile, onEditPhoto, onOpenDocument, onOpenVideo, onOpenAudio, onOpenQuickLook, onFileContextMenu, onFolderContextMenu, onSelectFolder, toggleSelectOne,
-}) => (
-    <div className="h-full flex gap-3 overflow-x-auto min-h-[480px] w-max max-w-full">
+}) => {
+  const tabStopId = useNavTabStop();
+  return (
+    <div data-nav-mode="list" className="h-full flex gap-3 overflow-x-auto min-h-[480px] w-max max-w-full">
       {/* Col 1: Local Files & Folders */}
       <div className={`${COLUMN_WIDTH_CLASS} macos-glass-card rounded-xl flex flex-col shrink-0 overflow-hidden`}>
         <div className="px-3 py-2 border-b border-white/8 text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">
@@ -48,6 +51,7 @@ export const ColumnsView: React.FC<ColumnsViewProps> = ({
         </div>
         <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
           <button
+            type="button"
             onClick={() => onSelectFolder(null)}
             className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors ${
               !selectedFolder ? 'bg-sky-500/20 text-sky-200 font-medium' : 'text-neutral-300 hover:bg-white/5'
@@ -60,6 +64,7 @@ export const ColumnsView: React.FC<ColumnsViewProps> = ({
             <ChevronRight className="w-3.5 h-3.5 text-neutral-500" />
           </button>
 
+          <div role={folders.length > 0 ? 'listbox' : undefined} aria-label={folders.length > 0 ? 'Folders' : undefined} data-nav-group="folders" className="space-y-0.5">
           {folders.map(f => {
             const isSel = selectedFolder?.id === f.id;
             const iconClass = `w-4 h-4 ${isSel ? 'text-sky-400' : 'text-neutral-400'}`;
@@ -78,17 +83,11 @@ export const ColumnsView: React.FC<ColumnsViewProps> = ({
             return (
               <div
                 key={f.id}
-                role="button"
-                tabIndex={0}
+                {...navItemProps(tabStopId, f.id, isSel)}
+                aria-label={f.name}
                 onClick={() => onSelectFolder(f.id)}
                 onContextMenu={e => onFolderContextMenu?.(f, e)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onSelectFolder(f.id);
-                  }
-                }}
-                className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
+                className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-sky-300 ${
                   isSel ? 'bg-sky-500/20 text-sky-200 font-medium' : 'text-neutral-300 hover:bg-white/5'
                 }`}
               >
@@ -100,6 +99,7 @@ export const ColumnsView: React.FC<ColumnsViewProps> = ({
               </div>
             );
           })}
+          </div>
         </div>
       </div>
 
@@ -109,25 +109,19 @@ export const ColumnsView: React.FC<ColumnsViewProps> = ({
           <span>Items ({files.length})</span>
           <span className="font-mono text-neutral-400">{formatBytes(totalSize)}</span>
         </div>
-        <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
+        <div role={files.length > 0 ? 'listbox' : undefined} aria-label={files.length > 0 ? 'Files' : undefined} aria-multiselectable={files.length > 0 ? true : undefined} data-nav-group="files" className="flex-1 overflow-y-auto p-2 space-y-0.5">
           {files.map(file => {
             const isCurrent = selectedFileId === file.id;
             const isSelected = selectedIds.has(file.id);
             return (
               <div
                 key={file.id}
-                role="button"
-                tabIndex={0}
+                {...navItemProps(tabStopId, file.id, isSelected || isCurrent)}
+                aria-label={file.name}
                 draggable
                 onDragStart={e => setFileDragData(e.dataTransfer, file)}
                 onClick={() => onSelectFile(file)}
                 onContextMenu={event => onFileContextMenu(file, event)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onSelectFile(file);
-                  }
-                }}
                 onDoubleClick={() => {
                   if (isMacAppBundle(file) && file.localPath && previewBridge.available()) {
                     previewBridge.openWithDefaultOrReport(file.localPath, file.name);
@@ -137,7 +131,7 @@ export const ColumnsView: React.FC<ColumnsViewProps> = ({
                   else if (isEditableDocument(file)) onOpenDocument(file);
                   else onOpenQuickLook();
                 }}
-                className={`group w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-all cursor-pointer ${
+                className={`group w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-all cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-sky-300 ${
                   isCurrent
                     ? SELECTION_CLASSES[accent].columnRow
                     : isSelected
@@ -165,4 +159,5 @@ export const ColumnsView: React.FC<ColumnsViewProps> = ({
         </div>
       </div>
     </div>
-);
+  );
+};

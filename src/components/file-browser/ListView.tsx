@@ -11,6 +11,7 @@ import { FolderTile } from './FolderTile';
 import { SelectionAccent, SELECTION_CLASSES } from '../../utils/selectionAccent';
 import { formatBytes, formatDate } from '../../utils/format';
 import { setFileDragData } from '../../utils/fileDrag';
+import { navItemProps, useNavTabStop } from '../../a11y/itemNavigation';
 
 const LOCAL_ROOTS = [
   '/desktop', '/documents', '/photos', '/videos', '/music', '/downloads', '/applications', '/trash',
@@ -56,6 +57,7 @@ export const ListView: React.FC<ListViewProps> = ({
   onSelectFile, onOpenFolder, onEditPhoto, onOpenDocument, onOpenVideo, onOpenAudio, onShareFile, onOpenQuickLook, onFileContextMenu, onFolderContextMenu, toggleSelectOne, toggleSelectAll, getAccount,
 }) => {
   const localScrollRef = useRef<HTMLDivElement>(null);
+  const tabStopId = useNavTabStop();
   const rows = useMemo<Row[]>(() => {
     const list: Row[] = [];
     if (onOpenFolder) {
@@ -78,31 +80,41 @@ export const ListView: React.FC<ListViewProps> = ({
   return (
     <div
       ref={scrollParentRef ? undefined : localScrollRef}
+      role="grid"
+      aria-label="Files"
+      aria-multiselectable="true"
+      aria-rowcount={rows.length + 1}
+      data-nav-mode="list"
+      data-nav-group="list"
       className={`rounded-xl overflow-hidden border border-white/8 bg-black/20 ${
         scrollParentRef ? '' : 'max-h-[min(70vh,720px)] overflow-y-auto'
       }`}
     >
       <div className="sticky top-0 z-10 bg-neutral-900/95 backdrop-blur-sm border-b border-white/8">
         <div
+          role="row"
+          aria-rowindex={1}
           className="grid items-center text-[11px] font-semibold text-neutral-400 uppercase tracking-wider px-3"
           style={{
             height: HEADER_HEIGHT,
             gridTemplateColumns: '32px minmax(160px, 2fr) 120px 80px 100px 140px 120px',
           }}
         >
-          <button type="button" onClick={toggleSelectAll} className="flex items-center justify-center">
+          <div role="columnheader" className="flex items-center justify-center">
+          <button type="button" onClick={toggleSelectAll} aria-label="Select all" className="flex items-center justify-center rounded outline-none focus-visible:ring-2 focus-visible:ring-sky-300">
             {selectedIds.size === files.length && files.length > 0 ? (
               <CheckSquare className={`w-3.5 h-3.5 ${SELECTION_CLASSES[accent].checkIcon}`} />
             ) : (
               <Square className="w-3.5 h-3.5 text-neutral-500" />
             )}
           </button>
-          <span>Name</span>
-          <span>Date Modified</span>
-          <span>Size</span>
-          <span>Kind</span>
-          <span>Cloud Storage</span>
-          <span className="text-right">Actions</span>
+          </div>
+          <span role="columnheader">Name</span>
+          <span role="columnheader">Date Modified</span>
+          <span role="columnheader">Size</span>
+          <span role="columnheader">Kind</span>
+          <span role="columnheader">Cloud Storage</span>
+          <span role="columnheader" className="text-right">Actions</span>
         </div>
       </div>
 
@@ -125,10 +137,13 @@ export const ListView: React.FC<ListViewProps> = ({
             return (
               <div
                 key={folder.id}
+                {...navItemProps(tabStopId, folder.id, folderSelected, 'row')}
+                aria-rowindex={vRow.index + 2}
+                aria-label={folder.name}
                 onClick={() => onOpenFolder?.(folder.id)}
                 onDoubleClick={() => onOpenFolder?.(folder.id)}
                 onContextMenu={e => onFolderContextMenu?.(folder, e)}
-                className={`group grid items-center px-3 cursor-pointer transition-colors border-b border-white/5 text-xs ${
+                className={`group grid items-center px-3 cursor-pointer transition-colors border-b border-white/5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-300 ${
                   folderSelected
                     ? SELECTION_CLASSES[accent].rowMulti
                     : 'hover:bg-white/5 text-neutral-300'
@@ -138,11 +153,13 @@ export const ListView: React.FC<ListViewProps> = ({
                   gridTemplateColumns: '32px minmax(160px, 2fr) 120px 80px 100px 140px 120px',
                 }}
               >
+                <div role="gridcell" className="flex items-center justify-center">
                 <button
                   type="button"
+                  tabIndex={-1}
                   onClick={e => toggleSelectOne(folder.id, e)}
                   className={`flex items-center justify-center transition-opacity ${
-                    folderSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                    folderSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
                   }`}
                   aria-label={folderSelected ? 'Deselect folder' : 'Select folder'}
                 >
@@ -152,15 +169,18 @@ export const ListView: React.FC<ListViewProps> = ({
                     <Square className="w-3.5 h-3.5 text-neutral-400" />
                   )}
                 </button>
-                <FolderTile folder={folder} compact onOpen={onOpenFolder!} onContextMenu={onFolderContextMenu} />
-                <span className="text-neutral-500">—</span>
-                <span className="text-neutral-500">—</span>
-                <span className="text-neutral-400 font-mono text-[11px]">FOLDER</span>
-                <span className="flex items-center gap-1.5 text-neutral-300">
-                  <span className="w-1.5 h-1.5 rounded-full bg-gradient-to-tr from-sky-400 to-cyan-500" />
+                </div>
+                <div role="gridcell" className="min-w-0">
+                  <FolderTile folder={folder} compact onOpen={onOpenFolder!} onContextMenu={onFolderContextMenu} />
+                </div>
+                <span role="gridcell" className="text-neutral-400">—</span>
+                <span role="gridcell" className="text-neutral-400">—</span>
+                <span role="gridcell" className="text-neutral-400 font-mono text-[11px]">FOLDER</span>
+                <span role="gridcell" className="flex items-center gap-1.5 text-neutral-300">
+                  <span className="w-1.5 h-1.5 rounded-full bg-gradient-to-tr from-sky-400 to-cyan-500" aria-hidden />
                   <span>Local Files</span>
                 </span>
-                <span />
+                <span role="gridcell" />
               </div>
             );
           }
@@ -174,6 +194,9 @@ export const ListView: React.FC<ListViewProps> = ({
           return (
             <div
               key={file.id}
+              {...navItemProps(tabStopId, file.id, isSelected || isCurrent, 'row')}
+              aria-rowindex={vRow.index + 2}
+              aria-label={file.name}
               draggable
               onDragStart={e => setFileDragData(e.dataTransfer, file)}
               onClick={() => onSelectFile(file)}
@@ -187,7 +210,7 @@ export const ListView: React.FC<ListViewProps> = ({
                 else if (isEditableDocument(file)) onOpenDocument(file);
                 else onOpenQuickLook();
               }}
-              className={`group grid items-center px-3 cursor-pointer transition-colors border-b border-white/5 text-xs ${
+              className={`group grid items-center px-3 cursor-pointer transition-colors border-b border-white/5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-300 ${
                 isCurrent
                   ? SELECTION_CLASSES[accent].row
                   : isSelected
@@ -199,11 +222,14 @@ export const ListView: React.FC<ListViewProps> = ({
                 gridTemplateColumns: '32px minmax(160px, 2fr) 120px 80px 100px 140px 120px',
               }}
             >
+              <div role="gridcell" className="flex items-center justify-center">
               <button
                 type="button"
+                tabIndex={-1}
                 onClick={e => toggleSelectOne(file.id, e)}
+                aria-label={isSelected ? 'Deselect file' : 'Select file'}
                 className={`flex items-center justify-center transition-opacity ${
-                  isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                  isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
                 }`}
               >
                 {isSelected ? (
@@ -212,7 +238,8 @@ export const ListView: React.FC<ListViewProps> = ({
                   <Square className="w-3.5 h-3.5 text-neutral-400" />
                 )}
               </button>
-              <div className="flex items-center gap-2.5 min-w-0">
+              </div>
+              <div role="gridcell" className="flex items-center gap-2.5 min-w-0">
                 <FileThumbnail
                   file={file}
                   compact
@@ -222,24 +249,26 @@ export const ListView: React.FC<ListViewProps> = ({
                 />
                 <span className="truncate">{file.name}</span>
               </div>
-              <span className="text-neutral-400 truncate">{formatDate(file.updatedAt)}</span>
-              <span className="font-mono text-neutral-400">{formatBytes(file.sizeBytes)}</span>
-              <span className="text-neutral-400 font-mono text-[11px] truncate">
+              <span role="gridcell" className="text-neutral-400 truncate">{formatDate(file.updatedAt)}</span>
+              <span role="gridcell" className="font-mono text-neutral-400">{formatBytes(file.sizeBytes)}</span>
+              <span role="gridcell" className="text-neutral-400 font-mono text-[11px] truncate">
                 {file.mimeType.split('/')[1]?.toUpperCase() || file.category}
               </span>
-              <span className="flex items-center gap-1.5 text-neutral-300 min-w-0">
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 bg-gradient-to-tr ${
+              <span role="gridcell" className="flex items-center gap-1.5 text-neutral-300 min-w-0">
+                <span aria-hidden className={`w-1.5 h-1.5 rounded-full shrink-0 bg-gradient-to-tr ${
                   onLocal ? 'from-sky-400 to-cyan-500' : (acc?.avatarColor || 'from-sky-400 to-cyan-500')
                 }`} />
                 <span className="truncate">{onLocal ? 'Local Files' : (acc?.name ?? '—')}</span>
               </span>
-              <div className="flex items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
+              <div role="gridcell" className="flex items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
                 {file.category === 'photo' && (
                   <button
                     type="button"
                     onClick={() => onEditPhoto(file)}
                     className="p-1 rounded hover:bg-white/10 text-cyan-400"
                     title="Edit in Studio"
+                    aria-label="Edit photo in Studio"
+                    tabIndex={-1}
                   >
                     <EditPhotoIcon className="w-3.5 h-3.5" title="Edit in Studio" />
                   </button>
@@ -250,6 +279,8 @@ export const ListView: React.FC<ListViewProps> = ({
                     onClick={() => onOpenDocument(file)}
                     className="p-1 rounded hover:bg-white/10 text-[#7cacf8]"
                     title="Edit document"
+                    aria-label="Edit document"
+                    tabIndex={-1}
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                   </button>
@@ -260,6 +291,8 @@ export const ListView: React.FC<ListViewProps> = ({
                     onClick={() => onOpenVideo(file)}
                     className="p-1 rounded hover:bg-white/10 text-amber-400"
                     title="Cinema Suite"
+                    aria-label="Open in Cinema Suite"
+                    tabIndex={-1}
                   >
                     <VideoTrimIcon className="w-3.5 h-3.5" title="Trim" />
                   </button>
@@ -270,6 +303,8 @@ export const ListView: React.FC<ListViewProps> = ({
                     onClick={() => onOpenAudio(file)}
                     className="p-1 rounded hover:bg-white/10 text-violet-400"
                     title="Play audio"
+                    aria-label="Play audio"
+                    tabIndex={-1}
                   >
                     <Play className="w-3.5 h-3.5 fill-current" />
                   </button>
@@ -279,6 +314,8 @@ export const ListView: React.FC<ListViewProps> = ({
                   onClick={() => onShareFile(file)}
                   className="p-1 rounded hover:bg-white/10 text-neutral-400 hover:text-white"
                   title="Share"
+                  aria-label="Share"
+                  tabIndex={-1}
                 >
                   <Share2 className="w-3.5 h-3.5" />
                 </button>

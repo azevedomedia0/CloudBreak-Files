@@ -79,7 +79,7 @@ export const PlayerHeader: React.FC<PlayerHeaderProps> = ({ file, duration, acti
           </button>
         </div>
 
-        <button
+        <button aria-label="Close"
           onClick={onClose}
           className="p-1.5 text-neutral-400 hover:text-neutral-200 hover:bg-neutral-800 rounded-lg ml-2"
         >
