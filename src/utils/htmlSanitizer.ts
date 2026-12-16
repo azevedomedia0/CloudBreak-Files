@@ -19,7 +19,7 @@ export const ALLOWED_TAGS = [
 export const ALLOWED_ATTR = [
   'href', 'src', 'alt', 'title', 'width', 'height', 'colspan', 'rowspan', 'headers', 'scope',
   'align', 'valign', 'dir', 'lang', 'start', 'type', 'reversed', 'span',
-  'color', 'face', 'size', 'cite', 'datetime', 'open', 'style',
+  'color', 'face', 'size', 'cite', 'datetime', 'open', 'style', 'rel',
 ];
 
 /** URL schemes allowed in `href` / `src`. `data:` is only reachable for `<img src>` (see hook). */

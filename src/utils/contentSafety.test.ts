@@ -29,25 +29,15 @@ describe('sanitizeHtmlForEditor (no DOM available)', () => {
     expect(sanitizeHtmlForEditor('')).toEqual({ html: '', hardened: false });
   });
 
-  it('leaves safe markup alone', () => {
-    expect(sanitizeHtmlForEditor('<p>Hello <b>world</b></p>')).toEqual({
-      html: '<p>Hello <b>world</b></p>',
-      hardened: false,
-    });
-  });
-
-  it('removes scripts, iframes and inline event handlers', () => {
-    const { html, hardened } = sanitizeHtmlForEditor(
+  it('fails closed: markup comes back as escaped text, never as HTML', () => {
+    for (const input of [
+      '<p>Hello <b>world</b></p>',
       '<p onclick="steal()">hi</p><script>alert(1)</script><iframe src="https://evil.test"></iframe>',
-    );
-    expect(hardened).toBe(true);
-    expect(html).not.toMatch(/script|iframe|onclick/i);
-    expect(html).toContain('hi');
-  });
-
-  it('neutralises javascript: URLs', () => {
-    const { html, hardened } = sanitizeHtmlForEditor('<a href="javascript:alert(1)">x</a>');
-    expect(hardened).toBe(true);
-    expect(html).not.toMatch(/href="javascript:/i);
+      '<a href="java\tscript:alert(1)">x</a>',
+    ]) {
+      const { html, hardened } = sanitizeHtmlForEditor(input);
+      expect(hardened).toBe(true);
+      expect(html).not.toContain('<');
+    }
   });
 });
