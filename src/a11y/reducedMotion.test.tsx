@@ -11,7 +11,7 @@ vi.mock('lucide-animated', async () => {
   const { readFileSync } = await import('node:fs');
   const stub = ({ animateOnHover }: { animateOnHover?: boolean }) =>
     createElement('svg', { 'data-testid': 'icon', 'data-animate-on-hover': String(animateOnHover) });
-  const names = readFileSync('src/icons/animated.tsx', 'utf8').matchAll(/Animated\.(\w+)/g);
+  const names = readFileSync('src/icons/animated.tsx', 'utf8').matchAll(/^\s+(\w+) as Animated\w+,/gm);
   return Object.fromEntries(Array.from(names, match => [match[1], stub]));
 });
 
