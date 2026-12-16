@@ -96,4 +96,7 @@ jobs:
 
       - uses: taiki-e/install-action@cargo-audit
 
-      - run: cargo audit --file src-tauri/Cargo.lock
+      # RUSTSEC-2026-0620 (curve25519-dalek AVX-512 backend) needs dalek 5, which ed25519-dalek 2 and
+      # x25519-dalek 2 do not allow yet. The AVX-512 backend is opt-in, so default builds are not affected.
+      # Remove the --ignore once those crates move to dalek 5.
+      - run: cargo audit --file src-tauri/Cargo.lock --ignore RUSTSEC-2026-0620
