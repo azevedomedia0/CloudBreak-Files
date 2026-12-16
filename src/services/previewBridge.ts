@@ -8,6 +8,7 @@
 import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
 import { FileItem } from '../types';
 import { needsNativeRaster, needsNativeThumbnail } from '../utils/documentKind';
+import { reportUserError } from '../utils/logger';
 
 interface PreviewResult {
   path: string;
@@ -44,6 +45,7 @@ function cacheKey(path: string, edge: number): string {
 }
 
 async function invokeThumbnail(localPath: string, maxEdge: number): Promise<string | null> {
+  // A failed thumbnail is expected for unsupported or unreadable files; callers fall back to a file icon.
   try {
     const result = await invoke<PreviewResult>('local_file_thumbnail', {
       path: localPath,
@@ -162,6 +164,7 @@ export const previewBridge = {
         thumbCache.set(cacheKey(localPath, 512), url);
         return url;
       } catch {
+        // Same as thumbnails: callers fall back to the original or a file icon.
         return null;
       } finally {
         rasterInflight.delete(key);
@@ -174,6 +177,13 @@ export const previewBridge = {
   /** Open with Preview / Word / Pages / Excel / etc. */
   openWithDefault(localPath: string): Promise<void> {
     return invoke<void>('local_open_with_default', { path: localPath });
+  },
+
+  /** Fire-and-forget `openWithDefault` that tells the user (and the log) when the native open fails. */
+  openWithDefaultOrReport(localPath: string, displayName: string): void {
+    void this.openWithDefault(localPath).catch(err => {
+      reportUserError('open with default app', err, `Could not open “${displayName}” with its default app`);
+    });
   },
 };
 

@@ -2,12 +2,10 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown } from '@/src/icons';
 import {
   DEFAULT_DOC_FONT,
-  ensureGoogleFontLoaded,
-  filterGoogleFonts,
-  GOOGLE_FONT_FAMILIES,
+  filterBundledFonts,
   SYSTEM_FONTS,
   fontStackFor,
-} from '../../utils/googleFonts';
+} from '../../utils/documentFonts';
 
 interface FontPickerProps {
   value: string;
@@ -30,8 +28,7 @@ export const FontPicker: React.FC<FontPickerProps> = ({
     return SYSTEM_FONTS.filter(item => !needle || item.family.toLowerCase().includes(needle));
   }, [query]);
 
-  const googleMatches = useMemo(() => filterGoogleFonts(query, 300), [query]);
-  const totalGoogle = GOOGLE_FONT_FAMILIES.length;
+  const bundledMatches = useMemo(() => filterBundledFonts(query), [query]);
 
   useEffect(() => {
     if (!open) return;
@@ -51,7 +48,6 @@ export const FontPicker: React.FC<FontPickerProps> = ({
   }, [open]);
 
   const pick = (family: string) => {
-    ensureGoogleFontLoaded(family);
     onChange(family);
     setOpen(false);
     setQuery('');
@@ -87,7 +83,7 @@ export const FontPicker: React.FC<FontPickerProps> = ({
               ref={searchRef}
               value={query}
               onChange={event => setQuery(event.target.value)}
-              placeholder={`Search ${totalGoogle.toLocaleString()} Google Fonts…`}
+              placeholder="Search fonts…"
               className="w-full h-8 px-2.5 rounded-lg bg-neutral-900 border border-white/10 text-xs text-neutral-100 placeholder:text-neutral-500 focus:outline-none focus:border-orange-400/50"
               aria-label="Search fonts"
             />
@@ -107,29 +103,22 @@ export const FontPicker: React.FC<FontPickerProps> = ({
                 onPick={pick}
               />
             ))}
-            <div className="px-2.5 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-neutral-500">
-              Google Fonts
-              <span className="ml-1 font-mono normal-case tracking-normal text-neutral-600">
-                {query.trim() ? `${googleMatches.length}${googleMatches.length >= 300 ? '+' : ''}` : totalGoogle.toLocaleString()}
-              </span>
-            </div>
-            {googleMatches.map(family => (
+            {bundledMatches.length > 0 && (
+              <div className="px-2.5 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-neutral-500">
+                Included with CloudBreak
+              </div>
+            )}
+            {bundledMatches.map(family => (
               <FontOption
                 key={family}
                 family={family}
                 stack={fontStackFor(family)}
                 active={value === family}
                 onPick={pick}
-                onHover={() => ensureGoogleFontLoaded(family)}
               />
             ))}
-            {systemMatches.length === 0 && googleMatches.length === 0 && (
+            {systemMatches.length === 0 && bundledMatches.length === 0 && (
               <p className="px-3 py-4 text-xs text-neutral-500">No fonts match.</p>
-            )}
-            {!query.trim() && (
-              <p className="px-3 py-2 text-[10px] text-neutral-600 leading-relaxed">
-                Type to browse all {totalGoogle.toLocaleString()} Google Fonts. Faces load when selected.
-              </p>
             )}
           </div>
         </div>
@@ -139,20 +128,18 @@ export const FontPicker: React.FC<FontPickerProps> = ({
 };
 
 function FontOption({
-  family, stack, active, onPick, onHover,
+  family, stack, active, onPick,
 }: {
   family: string;
   stack: string;
   active: boolean;
   onPick: (family: string) => void;
-  onHover?: () => void;
 }) {
   return (
     <button
       type="button"
       role="option"
       aria-selected={active}
-      onMouseEnter={onHover}
       onClick={() => onPick(family)}
       className={`w-full px-3 py-1.5 text-left text-xs truncate transition-colors ${
         active ? 'bg-orange-500/20 text-orange-100' : 'text-neutral-200 hover:bg-white/6'

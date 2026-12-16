@@ -11,8 +11,9 @@ import {
   isPdfDocument, isPlainTextDocument,
 } from '../../utils/documentKind';
 import {
-  DEFAULT_DOC_FONT, ensureGoogleFontLoaded, fontStackFor, normalizeFontFamily,
-} from '../../utils/googleFonts';
+  DEFAULT_DOC_FONT, fontStackFor, normalizeFontFamily,
+} from '../../utils/documentFonts';
+import './editorFonts';
 import { previewBridge } from '../../services/previewBridge';
 import { FontPicker } from './FontPicker';
 
@@ -42,7 +43,7 @@ const PdfDocumentViewer: React.FC<DocumentEditorModalProps> = ({
 
   const openExternally = () => {
     if (!file.localPath || !previewBridge.available()) return;
-    void previewBridge.openWithDefault(file.localPath).catch(() => {});
+    previewBridge.openWithDefaultOrReport(file.localPath, file.name);
   };
 
   const download = () => {
@@ -526,7 +527,6 @@ const RichTextDocumentEditor: React.FC<DocumentEditorModalProps> = ({
   };
 
   const applyFontFamily = (family: string) => {
-    ensureGoogleFontLoaded(family);
     setFontFamily(family);
     restoreSelection();
     document.execCommand('styleWithCSS', false, 'true');

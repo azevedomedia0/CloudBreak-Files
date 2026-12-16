@@ -7,6 +7,7 @@ import {
   isPlainTextDocument,
   TEXT_UPLOAD_MAX_BYTES,
 } from './documentKind';
+import { logWarn } from './logger';
 
 const ZIP_NAME = /\.zip$/i;
 
@@ -98,7 +99,9 @@ export async function unzipArchiveToFileItems(archive: FileItem): Promise<UnzipR
     ) {
       try {
         documentBody = strFromU8(data);
-      } catch {
+      } catch (err) {
+        // The file is still extracted; it just has no editable body.
+        logWarn(`decode text of ${name}`, err);
         documentBody = undefined;
       }
     }

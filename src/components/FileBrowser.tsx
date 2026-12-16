@@ -191,7 +191,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
   const openFile = (file: FileItem) => {
     selectFile(file);
     if (isMacAppBundle(file) && file.localPath && previewBridge.available()) {
-      void previewBridge.openWithDefault(file.localPath).catch(() => {});
+      previewBridge.openWithDefaultOrReport(file.localPath, file.name);
       return;
     }
     if (file.category === 'photo') onEditPhoto(file);

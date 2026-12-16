@@ -11,6 +11,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { CloudProviderId } from '../../types';
 import { ProviderCredentials } from './types';
+import { logAndFallback, logWarn } from '../../utils/logger';
 
 const STORAGE_KEY = 'cloudbreak.providerCredentials.v1';
 
@@ -23,7 +24,8 @@ function readLegacyLocal(): Record<string, ProviderCredentials> {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return {};
     return JSON.parse(raw) as Record<string, ProviderCredentials>;
-  } catch {
+  } catch (err) {
+    logWarn('read saved provider credentials (browser storage)', err);
     return {};
   }
 }
@@ -32,15 +34,16 @@ function clearLegacyLocal(): void {
   try {
     localStorage.removeItem(STORAGE_KEY);
   } catch {
-    /* ignore */
+    /* storage unavailable (private mode): nothing was stored to clear */
   }
 }
 
 function writeLegacyLocal(map: Record<string, ProviderCredentials>): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
-  } catch {
-    /* quota / private mode */
+  } catch (err) {
+    // Quota or private mode: the connection works for this session but will not be remembered.
+    logWarn('save provider credentials (browser storage)', err);
   }
 }
 
@@ -69,7 +72,8 @@ async function keychainImportMap(map: Record<string, ProviderCredentials>): Prom
 async function keychainAvailable(): Promise<boolean> {
   try {
     return await invoke<boolean>('credentials_keychain_available');
-  } catch {
+  } catch (err) {
+    logWarn('keychain availability check', err);
     return false;
   }
 }
@@ -82,7 +86,7 @@ async function doHydrate(): Promise<void> {
   if (isTauri()) {
     const available = await keychainAvailable();
     if (available) {
-      const listed = await keychainList().catch(() => [] as ProviderCredentials[]);
+      const listed = await keychainList().catch(logAndFallback('list keychain credentials', [] as ProviderCredentials[]));
       memory = new Map(listed.map(c => [c.accountId, c]));
 
       const legacy = readLegacyLocal();
@@ -93,8 +97,9 @@ async function doHydrate(): Promise<void> {
           const refreshed = await keychainList();
           memory = new Map(refreshed.map(c => [c.accountId, c]));
           clearLegacyLocal();
-        } catch {
+        } catch (err) {
           // Keep legacy in memory for this session if migration fails.
+          logWarn('migrate saved credentials to the keychain', err);
           for (const creds of Object.values(legacy)) {
             memory.set(creds.accountId, creds);
           }
@@ -157,7 +162,7 @@ export const credentialStore = {
         return;
       } catch (err) {
         // Fall through to localStorage so the user is not locked out.
-        console.warn('Keychain save failed; falling back to localStorage', err);
+        logWarn('keychain save failed; falling back to browser storage', err);
       }
     }
 
@@ -172,7 +177,7 @@ export const credentialStore = {
       try {
         await keychainRemove(accountId);
       } catch (err) {
-        console.warn('Keychain remove failed', err);
+        logWarn('keychain remove', err);
       }
     }
 

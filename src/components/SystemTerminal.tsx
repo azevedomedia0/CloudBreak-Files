@@ -13,6 +13,7 @@ import {
   terminalResize,
   terminalWrite,
 } from '../services/terminalBridge';
+import { logError } from '../utils/logger';
 
 export type TerminalContext = {
   cwdLabel: string;
@@ -187,6 +188,7 @@ const PtyPane: React.FC<{
           if (sid) void terminalResize(sid, c, r);
         });
       } catch (err) {
+        logError('start terminal shell', err);
         const msg = err instanceof Error ? err.message : String(err);
         term.writeln(`\x1b[31mFailed to start shell: ${msg}\x1b[0m`);
       }
@@ -231,7 +233,7 @@ const PtyPane: React.FC<{
       try {
         fit?.fit();
       } catch {
-        /* ignore */
+        /* fit throws while the host is hidden; the next resize refits */
       }
       term?.focus();
       const sid = sessionRef.current;
@@ -248,7 +250,7 @@ const PtyPane: React.FC<{
       try {
         fitRef.current?.fit();
       } catch {
-        /* ignore */
+        /* fit throws while the host is hidden; the next resize refits */
       }
     });
     ro.observe(el);

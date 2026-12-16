@@ -13,6 +13,7 @@ export function terminalAvailable(): boolean {
   try {
     return isTauri();
   } catch {
+    // isTauri() can throw outside a webview; that means no native terminal.
     return false;
   }
 }

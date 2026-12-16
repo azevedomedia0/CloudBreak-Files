@@ -89,7 +89,7 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
 
   const openExternally = () => {
     if (!file.localPath || !previewBridge.available()) return;
-    void previewBridge.openWithDefault(file.localPath).catch(() => {});
+    previewBridge.openWithDefaultOrReport(file.localPath, file.name);
   };
 
   return (

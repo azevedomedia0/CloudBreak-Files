@@ -4,6 +4,7 @@
 
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type { RemovableDevice } from '../types';
+import { logWarn } from '../utils/logger';
 
 export interface SidebarVolumeDto {
   id: string;
@@ -118,7 +119,8 @@ export function loadSavedNetworkServers(): SavedNetworkServer[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw) as SavedNetworkServer[];
     return Array.isArray(parsed) ? parsed : [];
-  } catch {
+  } catch (err) {
+    logWarn('read saved network servers', err);
     return [];
   }
 }
@@ -126,7 +128,8 @@ export function loadSavedNetworkServers(): SavedNetworkServer[] {
 export function persistSavedNetworkServers(servers: SavedNetworkServer[]): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(servers));
-  } catch {
-    // ignore quota / private mode
+  } catch (err) {
+    // Quota or private mode: the list works for this session but will not be remembered.
+    logWarn('save network servers', err);
   }
 }

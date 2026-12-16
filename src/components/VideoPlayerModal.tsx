@@ -8,6 +8,7 @@ import { PlayerHeader } from './video-player/PlayerHeader';
 import { TrimPanel } from './video-player/TrimPanel';
 import { ConvertPanel, SaveDestination } from './video-player/ConvertPanel';
 import { PlaybackControls } from './video-player/PlaybackControls';
+import { logWarn, reportUserError } from '../utils/logger';
 
 interface LocalDirectoryHandle {
   name: string;
@@ -162,8 +163,9 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
       } else {
         await stage.requestFullscreen();
       }
-    } catch {
+    } catch (err) {
       // Fullscreen may be blocked by the browser or embedding context.
+      reportUserError('toggle fullscreen', err, 'Fullscreen is not available here');
     }
   };
 
@@ -177,8 +179,9 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
       remote?: { prompt: () => Promise<void> };
     }) | null;
     if (deviceId && video?.remote) {
-      void video.remote.prompt().catch(() => {
-        /* Fall through to simulated cast status below. */
+      void video.remote.prompt().catch(err => {
+        // Fall through to the simulated cast status below.
+        logWarn('remote playback prompt', err);
       });
     }
     setCastStatus(deviceId ? `Casting to ${labels[deviceId] ?? 'device'}` : 'Casting stopped');
@@ -307,7 +310,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     setTranscodeComplete(false);
     setSaveError(null);
     if (transcodedResultUrl?.startsWith('blob:')) {
-      try { URL.revokeObjectURL(transcodedResultUrl); } catch { /* ignore */ }
+      try { URL.revokeObjectURL(transcodedResultUrl); } catch { /* revoking an already-revoked URL is harmless */ }
     }
     dropOutput();
     setTranscodedResultUrl(null);
@@ -350,7 +353,10 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     let sizeBytes = Math.round(file.sizeBytes * (clipLength / Math.max(duration, 1)));
     try {
       sizeBytes = (await (await fetch(transcodedResultUrl)).blob()).size;
-    } catch { /* keep estimate */ }
+    } catch (err) {
+      // Keep the estimated size; only the size label is affected.
+      logWarn('read converted video size', err);
+    }
 
     const convertedFile: FileItem = {
       ...file,

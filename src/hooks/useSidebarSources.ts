@@ -23,6 +23,7 @@ import {
   volumeToRemovableDevice,
 } from '../services/volumesBridge';
 import { delay, whenIdle } from '../utils/deferWork';
+import { logAndFallback, logError, logWarn } from '../utils/logger';
 
 export type { NetworkServerEntry };
 
@@ -104,7 +105,7 @@ export function useSidebarSources({
     try {
       volumes = await listSidebarVolumes();
     } catch (err) {
-      console.warn('list_sidebar_volumes failed', err);
+      logWarn('list sidebar volumes', err);
     }
     const mountedNet = volumes.filter(v => v.isNetwork).map(mountedVolumeToNetworkServer);
     // Skip recovery / installer volumes that clutter the sidebar.
@@ -120,7 +121,7 @@ export function useSidebarSources({
     const saved = savedRef.current;
     const reachability = new Map<string, boolean>();
     await Promise.all(saved.map(async s => {
-      const ok = await probeNetworkServer(s.address, s.protocol).catch(() => false);
+      const ok = await probeNetworkServer(s.address, s.protocol).catch(logAndFallback('probe saved network server', false));
       reachability.set(s.id, ok);
     }));
 
@@ -328,8 +329,8 @@ export function useSidebarSources({
     setIsRescanningLocal(true);
     try {
       // ensure is cheap when roots are unchanged (single save_roots only if dirty).
-      const standards = await localFs.ensureStandardFolders().catch(() => [] as LocalFolder[]);
-      const saved = await localFs.listFolders().catch(() => [] as LocalFolder[]);
+      const standards = await localFs.ensureStandardFolders().catch(logAndFallback('ensure standard folders', [] as LocalFolder[]));
+      const saved = await localFs.listFolders().catch(logAndFallback('list local folders', [] as LocalFolder[]));
       const byPath = new Map<string, LocalFolder>();
       const covered = new Set(standards.flatMap(diskPathsFor));
       // Standards win (they carry iCloud extraPaths); skip twins already merged in.
@@ -451,7 +452,7 @@ export function useSidebarSources({
         }
       }
 
-      const reachable = await probeNetworkServer(finalAddress, entry.protocol).catch(() => false);
+      const reachable = await probeNetworkServer(finalAddress, entry.protocol).catch(logAndFallback('probe new network server', false));
       setSavedNetworkServers(prev => [...prev, entry]);
       setSelectedSourceId(id);
       setSelectedLibraryId(null);
@@ -493,15 +494,16 @@ export function useSidebarSources({
         const imported = await importLocalFolderAtPath(folder, {
           rootId: defaultLocalFolderIdForName(device.name),
           displayName: device.name,
-        }).catch(() => null);
+        }).catch(logAndFallback('import removable device', null));
         if (!imported) return;
         const root = applyImportedFolder(imported);
         setSelectedFolderId(root.id);
         const tagged = imported.files.map(f => ({ ...f, sourceId: device.id }));
         setFiles(prev => mergeById(prev, tagged));
         if (tagged[0]) setSelectedFileId(tagged[0].id);
-      } catch {
-        // Volume may be unreadable until the user grants access in Local Files.
+      } catch (err) {
+        logWarn('open removable device', err);
+        showToast(`Could not read “${device.name}”. It may need access in Local Files.`);
       }
     })();
   };
@@ -510,11 +512,11 @@ export function useSidebarSources({
     openSource(server.id);
     if (server.kind === 'mounted' && server.mountPoint && localFs.available()) {
       void (async () => {
-        await localFs.rememberFolder(server.mountPoint!).catch(() => null);
+        await localFs.rememberFolder(server.mountPoint!).catch(logAndFallback('remember network share folder', null));
         const imported = await importLocalFolderAtPath(
           { path: server.mountPoint!, name: server.name },
           { rootId: defaultLocalFolderIdForName(server.name), displayName: server.name },
-        ).catch(() => null);
+        ).catch(logAndFallback('import network share', null));
         if (!imported) return;
         const root = applyImportedFolder(imported);
         setSelectedFolderId(root.id);
@@ -581,8 +583,8 @@ export function useSidebarSources({
     const cancelIdle = whenIdle(() => {
       void (async () => {
         try {
-          const standards = await localFs.ensureStandardFolders().catch(() => [] as LocalFolder[]);
-          const saved = await localFs.listFolders().catch(() => [] as LocalFolder[]);
+          const standards = await localFs.ensureStandardFolders().catch(logAndFallback('ensure standard folders', [] as LocalFolder[]));
+          const saved = await localFs.listFolders().catch(logAndFallback('list local folders', [] as LocalFolder[]));
           if (cancelled) return;
           const standardPaths = new Set(standards.flatMap(f => diskPathsFor(f)));
 
@@ -609,7 +611,7 @@ export function useSidebarSources({
 
           const importOne = async (job: ImportJob) => {
             if (cancelled) return null;
-            return importLocalFolderAtPath(job.folder, job.opts).catch(() => null);
+            return importLocalFolderAtPath(job.folder, job.opts).catch(logAndFallback(`scan local folder “${job.folder.name}”`, null));
           };
 
           const desktopIdx = jobs.findIndex(
@@ -635,7 +637,8 @@ export function useSidebarSources({
             );
             if (!cancelled && imports.length) applyImportedFoldersBatch(imports);
           }
-        } catch {
+        } catch (err) {
+          logError('initial local folder scan', err);
           markDesktopScanReady();
         }
       })();

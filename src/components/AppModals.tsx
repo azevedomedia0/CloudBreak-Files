@@ -2,18 +2,30 @@ import React from 'react';
 import { CloudAccount, CloudProviderId, FileItem, FolderItem, RemovableDevice, SharedLibrary } from '../types';
 import { QuickLookModal } from './QuickLookModal';
 import { PhotoNav } from './PhotoNavArrows';
-import { PhotoEditorModal } from './PhotoEditorModal';
-import { VideoPlayerModal } from './VideoPlayerModal';
-import { ShareLibraryModal } from './ShareLibraryModal';
-import { VaultSecurityModal } from './VaultSecurityModal';
-import { ProfileSettingsModal, UserProfile } from './ProfileSettingsModal';
+import type { UserProfile } from './ProfileSettingsModal';
 import type { AppPreferences } from '../utils/appPreferences';
-import { AddAccountModal, MountedCloudResult } from './AddAccountModal';
-import { CloudProviderIntegrationModal, CloudSyncPayload } from './CloudProviderIntegrationModal';
-import {
-  NewFolderModal, NewSharedLibraryModal, AddFavoriteModal, ConnectServerModal, JoinIncomingLibraryModal,
-  CreateP2pLibraryForm, JoinP2pLibraryForm,
-} from './SidebarModals';
+import type { MountedCloudResult } from './AddAccountModal';
+import type { CloudSyncPayload } from './CloudProviderIntegrationModal';
+import type { CreateP2pLibraryForm, JoinP2pLibraryForm } from './SidebarModals';
+import { ErrorBoundary } from './boundaries/ErrorBoundary';
+import { LazyModal, LazyPanel } from './boundaries/LazyPanel';
+import { lazyNamed } from '../utils/lazyNamed';
+
+const PhotoEditorModal = lazyNamed(() => import('./PhotoEditorModal'), 'PhotoEditorModal');
+const VideoPlayerModal = lazyNamed(() => import('./VideoPlayerModal'), 'VideoPlayerModal');
+const ShareLibraryModal = lazyNamed(() => import('./ShareLibraryModal'), 'ShareLibraryModal');
+const VaultSecurityModal = lazyNamed(() => import('./VaultSecurityModal'), 'VaultSecurityModal');
+const ProfileSettingsModal = lazyNamed(() => import('./ProfileSettingsModal'), 'ProfileSettingsModal');
+const AddAccountModal = lazyNamed(() => import('./AddAccountModal'), 'AddAccountModal');
+const CloudProviderIntegrationModal = lazyNamed(
+  () => import('./CloudProviderIntegrationModal'),
+  'CloudProviderIntegrationModal',
+);
+const NewFolderModal = lazyNamed(() => import('./SidebarModals'), 'NewFolderModal');
+const NewSharedLibraryModal = lazyNamed(() => import('./SidebarModals'), 'NewSharedLibraryModal');
+const AddFavoriteModal = lazyNamed(() => import('./SidebarModals'), 'AddFavoriteModal');
+const ConnectServerModal = lazyNamed(() => import('./SidebarModals'), 'ConnectServerModal');
+const JoinIncomingLibraryModal = lazyNamed(() => import('./SidebarModals'), 'JoinIncomingLibraryModal');
 
 export interface AppModalsProps {
   selectedFile: FileItem | null;
@@ -167,166 +179,192 @@ export const AppModals: React.FC<AppModalsProps> = ({
 }) => (
   <>
   {/* macOS Quick Look Preview Modal (Spacebar) */}
-  <QuickLookModal
-    file={selectedFile}
-    accounts={accounts}
-    isOpen={isQuickLookOpen}
-    onClose={() => setIsQuickLookOpen(false)}
-    onEditPhoto={file => {
-      setIsQuickLookOpen(false);
-      if (onEditPhoto) onEditPhoto(file);
-      else setEditingPhotoFile(file);
-    }}
-    onOpenDocument={file => {
-      setIsQuickLookOpen(false);
-      onOpenDocument(file);
-    }}
-    onOpenVideo={file => setPlayingVideoFile(file)}
-    onShare={file => {
-      const firstLib = sharedLibraries[0];
-      if (firstLib) setSharingLibrary(firstLib);
-    }}
-    photoNav={photoNav}
-  />
+  <ErrorBoundary name="Quick Look" variant="modal" onClose={() => setIsQuickLookOpen(false)} resetKeys={[isQuickLookOpen]}>
+    <QuickLookModal
+      file={selectedFile}
+      accounts={accounts}
+      isOpen={isQuickLookOpen}
+      onClose={() => setIsQuickLookOpen(false)}
+      onEditPhoto={file => {
+        setIsQuickLookOpen(false);
+        if (onEditPhoto) onEditPhoto(file);
+        else setEditingPhotoFile(file);
+      }}
+      onOpenDocument={file => {
+        setIsQuickLookOpen(false);
+        onOpenDocument(file);
+      }}
+      onOpenVideo={file => setPlayingVideoFile(file)}
+      onShare={file => {
+        const firstLib = sharedLibraries[0];
+        if (firstLib) setSharingLibrary(firstLib);
+      }}
+      photoNav={photoNav}
+    />
+  </ErrorBoundary>
 
   {/* Modal 1: In-Browser Photo Studio */}
   {editingPhotoFile && (
-    <PhotoEditorModal
-      file={editingPhotoFile}
-      isOpen={true}
-      onClose={() => setEditingPhotoFile(null)}
-      onSaveAsVersion={handleSavePhotoVersion}
-      photoNav={editorPhotoNav}
-    />
+    <LazyPanel name="Photo editor" onClose={() => setEditingPhotoFile(null)}>
+      <PhotoEditorModal
+        file={editingPhotoFile}
+        isOpen={true}
+        onClose={() => setEditingPhotoFile(null)}
+        onSaveAsVersion={handleSavePhotoVersion}
+        photoNav={editorPhotoNav}
+      />
+    </LazyPanel>
   )}
 
   {/* Modal 2: Cinema Video Player, Trimmer & Converter */}
   {playingVideoFile && (
-    <VideoPlayerModal
-      key={playingVideoFile.id}
-      file={playingVideoFile}
-      isOpen={true}
-      onClose={() => setPlayingVideoFile(null)}
-      onSaveTrimmedVideo={handleSaveTrimmedVideo}
-      initialTab={videoPlayerInitialTab}
-      accounts={accounts}
-      folders={folders}
-      canPreviousMedia={canPreviousMedia}
-      canNextMedia={canNextMedia}
-      onPreviousMedia={onPreviousMedia}
-      onNextMedia={onNextMedia}
-    />
+    <LazyPanel name="Video player" onClose={() => setPlayingVideoFile(null)}>
+      <VideoPlayerModal
+        key={playingVideoFile.id}
+        file={playingVideoFile}
+        isOpen={true}
+        onClose={() => setPlayingVideoFile(null)}
+        onSaveTrimmedVideo={handleSaveTrimmedVideo}
+        initialTab={videoPlayerInitialTab}
+        accounts={accounts}
+        folders={folders}
+        canPreviousMedia={canPreviousMedia}
+        canNextMedia={canNextMedia}
+        onPreviousMedia={onPreviousMedia}
+        onNextMedia={onNextMedia}
+      />
+    </LazyPanel>
   )}
 
   {/* Modal 3: Collaborative Shared Media Library Management */}
   {sharingLibrary && (
-    <ShareLibraryModal
-      library={sharingLibrary}
-      isOpen={true}
-      onClose={() => setSharingLibrary(null)}
-      onUpdateLibrary={updated => {
-        setSharedLibraries(prev => prev.map(l => l.id === updated.id ? updated : l));
-        setSharingLibrary(updated);
-      }}
-      onDisconnectLibrary={id => {
-        setSharedLibraries(prev => prev.filter(l => l.id !== id));
-        if (selectedLibraryId === id) setSelectedLibraryId?.(null);
-        setSharingLibrary(null);
-        showToast('Disconnected from incoming library');
-      }}
-    />
+    <LazyPanel name="Library sharing" onClose={() => setSharingLibrary(null)}>
+      <ShareLibraryModal
+        library={sharingLibrary}
+        isOpen={true}
+        onClose={() => setSharingLibrary(null)}
+        onUpdateLibrary={updated => {
+          setSharedLibraries(prev => prev.map(l => l.id === updated.id ? updated : l));
+          setSharingLibrary(updated);
+        }}
+        onDisconnectLibrary={id => {
+          setSharedLibraries(prev => prev.filter(l => l.id !== id));
+          if (selectedLibraryId === id) setSelectedLibraryId?.(null);
+          setSharingLibrary(null);
+          showToast('Disconnected from incoming library');
+        }}
+      />
+    </LazyPanel>
   )}
 
   {/* Modal 4: Vault Security & Cryptography Key Manager */}
-  <VaultSecurityModal
-    isOpen={isVaultSecurityOpen}
-    onClose={() => setIsVaultSecurityOpen(false)}
-    isVaultUnlocked={isVaultUnlocked}
-    onToggleVaultLock={handleToggleVaultLock}
-  />
+  <LazyModal name="Vault security" isOpen={isVaultSecurityOpen} onClose={() => setIsVaultSecurityOpen(false)}>
+    <VaultSecurityModal
+      isOpen={isVaultSecurityOpen}
+      onClose={() => setIsVaultSecurityOpen(false)}
+      isVaultUnlocked={isVaultUnlocked}
+      onToggleVaultLock={handleToggleVaultLock}
+    />
+  </LazyModal>
 
   {/* Modal 4.1: Profile & App Settings */}
-  <ProfileSettingsModal
-    isOpen={isProfileSettingsOpen}
-    onClose={() => setIsProfileSettingsOpen(false)}
-    userProfile={userProfile}
-    onUpdateProfile={updated => {
-      setUserProfile(updated);
-    }}
-    preferences={appPreferences}
-    onUpdatePreferences={setAppPreferences}
-    accounts={accounts}
-    isVaultUnlocked={isVaultUnlocked}
-    onToggleVaultLock={handleToggleVaultLock}
-    onShowToast={showToast}
-    peerId={peerId}
-    swarmListening={swarmListening}
-    p2pLibraryCount={p2pLibraryCount}
-    onCheckForUpdates={onCheckForUpdates}
-    updateChecking={updateChecking}
-    appVersion={appVersion}
-  />
+  <LazyModal name="Settings" isOpen={isProfileSettingsOpen} onClose={() => setIsProfileSettingsOpen(false)}>
+    <ProfileSettingsModal
+      isOpen={isProfileSettingsOpen}
+      onClose={() => setIsProfileSettingsOpen(false)}
+      userProfile={userProfile}
+      onUpdateProfile={updated => {
+        setUserProfile(updated);
+      }}
+      preferences={appPreferences}
+      onUpdatePreferences={setAppPreferences}
+      accounts={accounts}
+      isVaultUnlocked={isVaultUnlocked}
+      onToggleVaultLock={handleToggleVaultLock}
+      onShowToast={showToast}
+      peerId={peerId}
+      swarmListening={swarmListening}
+      p2pLibraryCount={p2pLibraryCount}
+      onCheckForUpdates={onCheckForUpdates}
+      updateChecking={updateChecking}
+      appVersion={appVersion}
+    />
+  </LazyModal>
 
   {/* Modal 5: Connect / Mount New Cloud Account */}
-  <AddAccountModal
-    isOpen={isAddAccountOpen}
-    onClose={() => setIsAddAccountOpen(false)}
-    onAddAccount={onMountCloudAccount}
-  />
+  <LazyModal name="Add account" isOpen={isAddAccountOpen} onClose={() => setIsAddAccountOpen(false)}>
+    <AddAccountModal
+      isOpen={isAddAccountOpen}
+      onClose={() => setIsAddAccountOpen(false)}
+      onAddAccount={onMountCloudAccount}
+    />
+  </LazyModal>
 
   {/* Modal 5.1: Cloud Provider Integration & Settings */}
   {integratingAccount && (
-    <CloudProviderIntegrationModal
-      account={integratingAccount}
-      isOpen={true}
-      onClose={() => setIntegratingAccount(null)}
-      onUpdateAccount={updated => {
-        setAccounts(prev => prev.map(a => a.id === updated.id ? updated : a));
-        setIntegratingAccount(null);
-      }}
-      onSyncLibrary={onSyncCloudLibrary}
-      onShowToast={showToast}
-      onDisconnect={accountId => {
-        handleDisconnectAccount(accountId);
-        setIntegratingAccount(null);
-      }}
-    />
+    <LazyPanel name="Cloud account settings" onClose={() => setIntegratingAccount(null)}>
+      <CloudProviderIntegrationModal
+        account={integratingAccount}
+        isOpen={true}
+        onClose={() => setIntegratingAccount(null)}
+        onUpdateAccount={updated => {
+          setAccounts(prev => prev.map(a => a.id === updated.id ? updated : a));
+          setIntegratingAccount(null);
+        }}
+        onSyncLibrary={onSyncCloudLibrary}
+        onShowToast={showToast}
+        onDisconnect={accountId => {
+          handleDisconnectAccount(accountId);
+          setIntegratingAccount(null);
+        }}
+      />
+    </LazyPanel>
   )}
 
   {/* Sidebar Action Modals */}
-  <NewFolderModal
-    isOpen={isNewFolderOpen}
-    onClose={() => setIsNewFolderOpen(false)}
-    onCreateFolder={handleCreateFolder}
-  />
+  <LazyModal name="New folder" isOpen={isNewFolderOpen} onClose={() => setIsNewFolderOpen(false)}>
+    <NewFolderModal
+      isOpen={isNewFolderOpen}
+      onClose={() => setIsNewFolderOpen(false)}
+      onCreateFolder={handleCreateFolder}
+    />
+  </LazyModal>
 
-  <NewSharedLibraryModal
-    isOpen={isNewLibraryOpen}
-    onClose={() => setIsNewLibraryOpen(false)}
-    onCreateLibrary={handleCreateLibrary}
-  />
+  <LazyModal name="New library" isOpen={isNewLibraryOpen} onClose={() => setIsNewLibraryOpen(false)}>
+    <NewSharedLibraryModal
+      isOpen={isNewLibraryOpen}
+      onClose={() => setIsNewLibraryOpen(false)}
+      onCreateLibrary={handleCreateLibrary}
+    />
+  </LazyModal>
 
-  <JoinIncomingLibraryModal
-    isOpen={isJoinIncomingOpen}
-    onClose={() => setIsJoinIncomingOpen(false)}
-    onJoinLibrary={handleJoinIncomingLibrary}
-  />
+  <LazyModal name="Join library" isOpen={isJoinIncomingOpen} onClose={() => setIsJoinIncomingOpen(false)}>
+    <JoinIncomingLibraryModal
+      isOpen={isJoinIncomingOpen}
+      onClose={() => setIsJoinIncomingOpen(false)}
+      onJoinLibrary={handleJoinIncomingLibrary}
+    />
+  </LazyModal>
 
-  <AddFavoriteModal
-    isOpen={isAddFavoriteOpen}
-    onClose={() => setIsAddFavoriteOpen(false)}
-    networkServers={networkServers}
-    removableDevices={removableDevices}
-    favoritedSourceIds={favoritedSourceIds}
-    onBrowseFolder={onBrowseFavoriteFolder}
-    onAddNetwork={onAddFavoriteNetwork}
-    onAddDevice={onAddFavoriteDevice}
-  />
+  <LazyModal name="Add favorite" isOpen={isAddFavoriteOpen} onClose={() => setIsAddFavoriteOpen(false)}>
+    <AddFavoriteModal
+      isOpen={isAddFavoriteOpen}
+      onClose={() => setIsAddFavoriteOpen(false)}
+      networkServers={networkServers}
+      removableDevices={removableDevices}
+      favoritedSourceIds={favoritedSourceIds}
+      onBrowseFolder={onBrowseFavoriteFolder}
+      onAddNetwork={onAddFavoriteNetwork}
+      onAddDevice={onAddFavoriteDevice}
+    />
+  </LazyModal>
 
-  <ConnectServerModal
-    isOpen={isConnectServerOpen}
-    onClose={() => setIsConnectServerOpen(false)}
-    onAddServer={handleAddNetworkServer}
-  />
+  <LazyModal name="Connect to server" isOpen={isConnectServerOpen} onClose={() => setIsConnectServerOpen(false)}>
+    <ConnectServerModal
+      isOpen={isConnectServerOpen}
+      onClose={() => setIsConnectServerOpen(false)}
+      onAddServer={handleAddNetworkServer}
+    />
+  </LazyModal>
   </>
 );

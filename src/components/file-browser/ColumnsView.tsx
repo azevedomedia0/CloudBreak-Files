@@ -130,7 +130,7 @@ export const ColumnsView: React.FC<ColumnsViewProps> = ({
                 }}
                 onDoubleClick={() => {
                   if (isMacAppBundle(file) && file.localPath && previewBridge.available()) {
-                    void previewBridge.openWithDefault(file.localPath).catch(() => {});
+                    previewBridge.openWithDefaultOrReport(file.localPath, file.name);
                   } else if (file.category === 'photo') onEditPhoto(file);
                   else if (file.category === 'video') onOpenVideo(file);
                   else if (file.category === 'audio') onOpenAudio(file);

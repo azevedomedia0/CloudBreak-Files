@@ -19,6 +19,7 @@ import { isZipArchive, unzipArchiveToFileItems } from '../utils/unzipArchive';
 import { prepareDocumentBodyForOpen } from '../utils/contentSafety';
 import { rustBridge } from '../services/rustBridge';
 import { dataUrlToBytes, localFs } from '../services/localFsBridge';
+import { logWarn } from '../utils/logger';
 
 interface Options {
   files: FileItem[];
@@ -327,7 +328,9 @@ export function useFileActions({
     try {
       await navigator.clipboard.writeText(text);
       showToast(sources.length === 1 ? `Copied “${sources[0].name}”` : `Copied ${sources.length} items`);
-    } catch {
+    } catch (err) {
+      // The in-app copy buffer above is already set, so Paste still works; only the system clipboard failed.
+      logWarn('copy file names to system clipboard', err);
       showToast(sources.length === 1 ? `Copied “${sources[0].name}”` : `Copied ${sources.length} items`);
     }
   };
@@ -495,7 +498,9 @@ export function useFileActions({
           const raw = await file.text();
           const asHtml = !isPlainTextDocument(probe) || /\.html?$/i.test(file.name) || mimeType === 'text/html';
           documentBody = prepareDocumentBodyForOpen(raw, { treatAsHtml: asHtml }).body;
-        } catch {
+        } catch (err) {
+          // The file is still added; it just opens without an editable body.
+          logWarn('read uploaded text file', err);
           documentBody = undefined;
         }
       }

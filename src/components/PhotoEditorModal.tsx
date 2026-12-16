@@ -8,6 +8,7 @@ import { FileItem, PhotoAdjustments } from '../types';
 import { photoResultToDataUrl, renderPhotoNative } from '../services/mediaBridge';
 import { PhotoNav, PhotoNavArrows } from './PhotoNavArrows';
 import { EditPhotoIcon } from './file-browser/EditPhotoIcon';
+import { logError, logWarn, reportUserError } from '../utils/logger';
 
 interface PhotoEditorModalProps {
   file: FileItem;
@@ -282,8 +283,9 @@ export const PhotoEditorModal: React.FC<PhotoEditorModalProps> = ({
       } else {
         await stage.requestFullscreen();
       }
-    } catch {
+    } catch (err) {
       // Fullscreen may be blocked by the browser or embedding context.
+      reportUserError('toggle fullscreen', err, 'Fullscreen is not available here');
     }
   };
 
@@ -656,7 +658,7 @@ export const PhotoEditorModal: React.FC<PhotoEditorModalProps> = ({
         hCtx.fill();
       });
     } catch {
-      // Cross-origin image read restriction fallback
+      // Histogram is cosmetic: reading pixels fails for cross-origin (tainted) images, so it is left blank.
     }
   };
 
@@ -712,10 +714,12 @@ export const PhotoEditorModal: React.FC<PhotoEditorModalProps> = ({
       finishSave(dataUrl, Math.round(file.sizeBytes * 1.05));
     } catch (err) {
       // Fall back to canvas if native render fails
+      logWarn('native photo render for save; using canvas', err);
       try {
         const dataUrl = canvasToExportDataUrl(canvas, selectedExportFormat, exportQuality);
         finishSave(dataUrl, Math.round(file.sizeBytes * 1.05));
-      } catch {
+      } catch (canvasErr) {
+        logError('canvas photo export for save', canvasErr);
         setIsProcessing(false);
         setStatusMessage(err instanceof Error ? err.message : String(err));
       }
@@ -739,8 +743,9 @@ export const PhotoEditorModal: React.FC<PhotoEditorModalProps> = ({
           return;
         }
       }
-    } catch {
-      /* canvas fallback */
+    } catch (err) {
+      // Canvas export below still produces the download.
+      logWarn('native photo render for download; using canvas', err);
     }
     link.href = canvasToExportDataUrl(canvas, selectedExportFormat, exportQuality);
     link.click();

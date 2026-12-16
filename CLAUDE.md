@@ -44,7 +44,9 @@ Tauri 2 + React 19 + Vite + Tailwind 4 desktop app. It manages many cloud accoun
 - **Auto-updates** (`tauri-plugin-updater`): minisign pubkey in `tauri.conf.json`; manifest at GitHub Releases `latest.json`; Profile → Preferences “Check for updates”; CI signs with `TAURI_SIGNING_PRIVATE_KEY` (see `docs/auto-updates.md`).
 
 ## Layout
-- `src/App.tsx` (about 630 lines) wires state together. Logic lives in hooks: `useFileActions`, `useVault`, `useP2pLibraries`, `useCloudAccounts`, `useNotifications`, `useSidebarSources`, plus `useResizablePanel`, `useToast`, `useGlobalShortcuts`.
+- `src/App.tsx` (about 1,100 lines) wires state together. Logic lives in hooks: `useFileActions`, `useVault`, `useP2pLibraries`, `useCloudAccounts`, `useNotifications`, `useSidebarSources`, `useStartupChecks`, plus `useResizablePanel`, `useToast`, `useGlobalShortcuts`.
+- **Code splitting and errors**: the document editor, photo editor, video player, terminal, settings, vault, cloud account and sidebar modals are `React.lazy` chunks (`utils/lazyNamed.ts`), wrapped in `components/boundaries/` (`ErrorBoundary`, `LazyPanel`, `LazyModal`). `main.tsx` adds an app-level boundary. Vendor chunks (react, motion, tauri, xterm) are set in `vite.config.ts`, which also tree-shakes `lucide-animated`. Do not add `catch {}` that swallows errors: use `utils/logger.ts` (`logWarn`, `logError`, `logAndFallback`, `reportUserError` for a toast from components without `showToast`) or a comment that says why ignoring is right.
+- **Fonts** are bundled with `@fontsource/*` (`src/fonts.ts`, `components/document-editor/editorFonts.ts`). Nothing loads from Google at runtime, and the CSP allows no font hosts. The document editor's font picker lists system fonts plus the bundled families (`utils/documentFonts.ts`).
 - Big components are split into folders: `components/file-browser/`, `components/sidebar/`, `components/video-player/`, `components/document-editor/`.
 
 ## App icon

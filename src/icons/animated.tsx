@@ -1,5 +1,70 @@
 import React, { forwardRef, type CSSProperties } from 'react';
-import * as Animated from 'lucide-animated';
+import {
+  AlignCenterIcon as AnimatedAlignCenterIcon,
+  AlignLeftIcon as AnimatedAlignLeftIcon,
+  AlignRightIcon as AnimatedAlignRightIcon,
+  ArchiveIcon as AnimatedArchiveIcon,
+  ArrowDownAZIcon as AnimatedArrowDownAZIcon,
+  ArrowDownLeftIcon as AnimatedArrowDownLeftIcon,
+  ArrowRightIcon as AnimatedArrowRightIcon,
+  ArrowUpRightIcon as AnimatedArrowUpRightIcon,
+  BatteryIcon as AnimatedBatteryIcon,
+  BellIcon as AnimatedBellIcon,
+  BoldIcon as AnimatedBoldIcon,
+  CastIcon as AnimatedCastIcon,
+  CheckCheckIcon as AnimatedCheckCheckIcon,
+  CheckIcon as AnimatedCheckIcon,
+  ChevronDownIcon as AnimatedChevronDownIcon,
+  ChevronLeftIcon as AnimatedChevronLeftIcon,
+  ChevronRightIcon as AnimatedChevronRightIcon,
+  ChevronUpIcon as AnimatedChevronUpIcon,
+  ClockIcon as AnimatedClockIcon,
+  CopyIcon as AnimatedCopyIcon,
+  CpuIcon as AnimatedCpuIcon,
+  DatabaseIcon as AnimatedDatabaseIcon,
+  DownloadIcon as AnimatedDownloadIcon,
+  EyeIcon as AnimatedEyeIcon,
+  EyeOffIcon as AnimatedEyeOffIcon,
+  FileTextIcon as AnimatedFileTextIcon,
+  FingerprintIcon as AnimatedFingerprintIcon,
+  FolderDownIcon as AnimatedFolderDownIcon,
+  FolderInputIcon as AnimatedFolderInputIcon,
+  FolderLockIcon as AnimatedFolderLockIcon,
+  FolderOpenIcon as AnimatedFolderOpenIcon,
+  FolderPlusIcon as AnimatedFolderPlusIcon,
+  FolderUpIcon as AnimatedFolderUpIcon,
+  ItalicIcon as AnimatedItalicIcon,
+  KeyIcon as AnimatedKeyIcon,
+  LayersIcon as AnimatedLayersIcon,
+  LayoutGridIcon as AnimatedLayoutGridIcon,
+  LinkIcon as AnimatedLinkIcon,
+  ListIcon as AnimatedListIcon,
+  LockIcon as AnimatedLockIcon,
+  MapPinIcon as AnimatedMapPinIcon,
+  Maximize2Icon as AnimatedMaximize2Icon,
+  MaximizeIcon as AnimatedMaximizeIcon,
+  MinimizeIcon as AnimatedMinimizeIcon,
+  MoonIcon as AnimatedMoonIcon,
+  PauseIcon as AnimatedPauseIcon,
+  PlayIcon as AnimatedPlayIcon,
+  PlusIcon as AnimatedPlusIcon,
+  RadioIcon as AnimatedRadioIcon,
+  RefreshCwIcon as AnimatedRefreshCwIcon,
+  RotateCcwIcon as AnimatedRotateCcwIcon,
+  RotateCwIcon as AnimatedRotateCwIcon,
+  SearchIcon as AnimatedSearchIcon,
+  SettingsIcon as AnimatedSettingsIcon,
+  ShieldCheckIcon as AnimatedShieldCheckIcon,
+  SparklesIcon as AnimatedSparklesIcon,
+  SunIcon as AnimatedSunIcon,
+  TerminalIcon as AnimatedTerminalIcon,
+  UnderlineIcon as AnimatedUnderlineIcon,
+  UploadIcon as AnimatedUploadIcon,
+  UserIcon as AnimatedUserIcon,
+  UsersIcon as AnimatedUsersIcon,
+  WifiIcon as AnimatedWifiIcon,
+  XIcon as AnimatedXIcon,
+} from 'lucide-animated';
 
 type CompatIconProps = React.HTMLAttributes<HTMLElement> & {
   className?: string;
@@ -73,67 +138,67 @@ function adapt(Icon: React.ComponentType<any>) {
 }
 
 /** Lucide-animated icons used in the app (hover-animated). Names match lucide-react. */
-export const AlignCenter = adapt(Animated.AlignCenterIcon);
-export const AlignLeft = adapt(Animated.AlignLeftIcon);
-export const AlignRight = adapt(Animated.AlignRightIcon);
-export const Archive = adapt(Animated.ArchiveIcon);
-export const ArrowDownAZ = adapt(Animated.ArrowDownAZIcon);
-export const ArrowDownLeft = adapt(Animated.ArrowDownLeftIcon);
-export const ArrowRight = adapt(Animated.ArrowRightIcon);
-export const ArrowUpRight = adapt(Animated.ArrowUpRightIcon);
-export const Battery = adapt(Animated.BatteryIcon);
-export const Bell = adapt(Animated.BellIcon);
-export const Bold = adapt(Animated.BoldIcon);
-export const Cast = adapt(Animated.CastIcon);
-export const Check = adapt(Animated.CheckIcon);
-export const CheckCheck = adapt(Animated.CheckCheckIcon);
-export const ChevronDown = adapt(Animated.ChevronDownIcon);
-export const ChevronLeft = adapt(Animated.ChevronLeftIcon);
-export const ChevronRight = adapt(Animated.ChevronRightIcon);
-export const ChevronUp = adapt(Animated.ChevronUpIcon);
-export const Clock = adapt(Animated.ClockIcon);
-export const Copy = adapt(Animated.CopyIcon);
-export const Cpu = adapt(Animated.CpuIcon);
-export const Database = adapt(Animated.DatabaseIcon);
-export const Download = adapt(Animated.DownloadIcon);
-export const Eye = adapt(Animated.EyeIcon);
-export const EyeOff = adapt(Animated.EyeOffIcon);
-export const FileText = adapt(Animated.FileTextIcon);
-export const Fingerprint = adapt(Animated.FingerprintIcon);
-export const FolderDown = adapt(Animated.FolderDownIcon);
-export const FolderInput = adapt(Animated.FolderInputIcon);
-export const FolderLock = adapt(Animated.FolderLockIcon);
-export const FolderOpen = adapt(Animated.FolderOpenIcon);
-export const FolderPlus = adapt(Animated.FolderPlusIcon);
-export const FolderUp = adapt(Animated.FolderUpIcon);
-export const Italic = adapt(Animated.ItalicIcon);
-export const Key = adapt(Animated.KeyIcon);
-export const Layers = adapt(Animated.LayersIcon);
-export const LayoutGrid = adapt(Animated.LayoutGridIcon);
-export const Link = adapt(Animated.LinkIcon);
-export const List = adapt(Animated.ListIcon);
-export const Lock = adapt(Animated.LockIcon);
-export const MapPin = adapt(Animated.MapPinIcon);
-export const Maximize = adapt(Animated.MaximizeIcon);
-export const Maximize2 = adapt(Animated.Maximize2Icon);
-export const Minimize = adapt(Animated.MinimizeIcon);
-export const Moon = adapt(Animated.MoonIcon);
-export const Pause = adapt(Animated.PauseIcon);
-export const Play = adapt(Animated.PlayIcon);
-export const Plus = adapt(Animated.PlusIcon);
-export const Radio = adapt(Animated.RadioIcon);
-export const RefreshCw = adapt(Animated.RefreshCwIcon);
-export const RotateCcw = adapt(Animated.RotateCcwIcon);
-export const RotateCw = adapt(Animated.RotateCwIcon);
-export const Search = adapt(Animated.SearchIcon);
-export const Settings = adapt(Animated.SettingsIcon);
-export const ShieldCheck = adapt(Animated.ShieldCheckIcon);
-export const Sparkles = adapt(Animated.SparklesIcon);
-export const Sun = adapt(Animated.SunIcon);
-export const Terminal = adapt(Animated.TerminalIcon);
-export const Underline = adapt(Animated.UnderlineIcon);
-export const Upload = adapt(Animated.UploadIcon);
-export const User = adapt(Animated.UserIcon);
-export const Users = adapt(Animated.UsersIcon);
-export const Wifi = adapt(Animated.WifiIcon);
-export const X = adapt(Animated.XIcon);
+export const AlignCenter = adapt(AnimatedAlignCenterIcon);
+export const AlignLeft = adapt(AnimatedAlignLeftIcon);
+export const AlignRight = adapt(AnimatedAlignRightIcon);
+export const Archive = adapt(AnimatedArchiveIcon);
+export const ArrowDownAZ = adapt(AnimatedArrowDownAZIcon);
+export const ArrowDownLeft = adapt(AnimatedArrowDownLeftIcon);
+export const ArrowRight = adapt(AnimatedArrowRightIcon);
+export const ArrowUpRight = adapt(AnimatedArrowUpRightIcon);
+export const Battery = adapt(AnimatedBatteryIcon);
+export const Bell = adapt(AnimatedBellIcon);
+export const Bold = adapt(AnimatedBoldIcon);
+export const Cast = adapt(AnimatedCastIcon);
+export const Check = adapt(AnimatedCheckIcon);
+export const CheckCheck = adapt(AnimatedCheckCheckIcon);
+export const ChevronDown = adapt(AnimatedChevronDownIcon);
+export const ChevronLeft = adapt(AnimatedChevronLeftIcon);
+export const ChevronRight = adapt(AnimatedChevronRightIcon);
+export const ChevronUp = adapt(AnimatedChevronUpIcon);
+export const Clock = adapt(AnimatedClockIcon);
+export const Copy = adapt(AnimatedCopyIcon);
+export const Cpu = adapt(AnimatedCpuIcon);
+export const Database = adapt(AnimatedDatabaseIcon);
+export const Download = adapt(AnimatedDownloadIcon);
+export const Eye = adapt(AnimatedEyeIcon);
+export const EyeOff = adapt(AnimatedEyeOffIcon);
+export const FileText = adapt(AnimatedFileTextIcon);
+export const Fingerprint = adapt(AnimatedFingerprintIcon);
+export const FolderDown = adapt(AnimatedFolderDownIcon);
+export const FolderInput = adapt(AnimatedFolderInputIcon);
+export const FolderLock = adapt(AnimatedFolderLockIcon);
+export const FolderOpen = adapt(AnimatedFolderOpenIcon);
+export const FolderPlus = adapt(AnimatedFolderPlusIcon);
+export const FolderUp = adapt(AnimatedFolderUpIcon);
+export const Italic = adapt(AnimatedItalicIcon);
+export const Key = adapt(AnimatedKeyIcon);
+export const Layers = adapt(AnimatedLayersIcon);
+export const LayoutGrid = adapt(AnimatedLayoutGridIcon);
+export const Link = adapt(AnimatedLinkIcon);
+export const List = adapt(AnimatedListIcon);
+export const Lock = adapt(AnimatedLockIcon);
+export const MapPin = adapt(AnimatedMapPinIcon);
+export const Maximize = adapt(AnimatedMaximizeIcon);
+export const Maximize2 = adapt(AnimatedMaximize2Icon);
+export const Minimize = adapt(AnimatedMinimizeIcon);
+export const Moon = adapt(AnimatedMoonIcon);
+export const Pause = adapt(AnimatedPauseIcon);
+export const Play = adapt(AnimatedPlayIcon);
+export const Plus = adapt(AnimatedPlusIcon);
+export const Radio = adapt(AnimatedRadioIcon);
+export const RefreshCw = adapt(AnimatedRefreshCwIcon);
+export const RotateCcw = adapt(AnimatedRotateCcwIcon);
+export const RotateCw = adapt(AnimatedRotateCwIcon);
+export const Search = adapt(AnimatedSearchIcon);
+export const Settings = adapt(AnimatedSettingsIcon);
+export const ShieldCheck = adapt(AnimatedShieldCheckIcon);
+export const Sparkles = adapt(AnimatedSparklesIcon);
+export const Sun = adapt(AnimatedSunIcon);
+export const Terminal = adapt(AnimatedTerminalIcon);
+export const Underline = adapt(AnimatedUnderlineIcon);
+export const Upload = adapt(AnimatedUploadIcon);
+export const User = adapt(AnimatedUserIcon);
+export const Users = adapt(AnimatedUsersIcon);
+export const Wifi = adapt(AnimatedWifiIcon);
+export const X = adapt(AnimatedXIcon);

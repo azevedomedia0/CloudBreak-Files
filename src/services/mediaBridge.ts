@@ -5,6 +5,7 @@
 
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type { PhotoAdjustments, VideoConvertOptions } from '../types';
+import { logWarn } from '../utils/logger';
 
 export interface PhotoRenderResult {
   imageBase64: string;
@@ -71,7 +72,8 @@ export async function getFfmpegStatus(): Promise<FfmpegStatus> {
   }
   try {
     return await invoke<FfmpegStatus>('ffmpeg_status');
-  } catch {
+  } catch (err) {
+    logWarn('ffmpeg status', err);
     return {
       available: false,
       path: null,
@@ -122,7 +124,7 @@ function extFromUrlOrName(url: string, fallback: string): string {
     const path = url.split('?')[0];
     const m = path.match(/\.([a-z0-9]+)$/i);
     if (m) return m[1].toLowerCase();
-  } catch { /* ignore */ }
+  } catch { /* not a parseable URL: use the fallback extension */ }
   return fallback;
 }
 

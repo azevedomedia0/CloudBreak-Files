@@ -60,7 +60,7 @@ export const FolderTile: React.FC<FolderTileProps> = ({
 
   const launchOrOpen = () => {
     if (appPath && previewBridge.available()) {
-      void previewBridge.openWithDefault(appPath).catch(() => {});
+      previewBridge.openWithDefaultOrReport(appPath, folder.name);
       return;
     }
     onOpen(folder.id);

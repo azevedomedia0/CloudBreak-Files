@@ -74,6 +74,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
     if (!el) return;
     el.load();
     el.volume = muted ? 0 : volume;
+    // Autoplay can be refused or interrupted; the play button then shows the paused state.
     void el.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
     setCurrentTime(0);
     setDuration(file.videoMeta?.durationSeconds ?? 0);
@@ -97,7 +98,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
     try {
       localStorage.setItem(VOLUME_KEY, String(volume));
     } catch {
-      // ignore
+      // Storage unavailable (private mode): the volume just is not remembered.
     }
   }, [volume]);
 

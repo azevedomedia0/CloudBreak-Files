@@ -7,6 +7,7 @@ import { check, type Update } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { isTauri } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
+import { logWarn } from '../utils/logger';
 
 export type UpdateCheckResult =
   | { available: false; currentVersion: string }
@@ -27,7 +28,8 @@ export async function currentAppVersion(): Promise<string> {
   if (!isTauri()) return 'web';
   try {
     return await getVersion();
-  } catch {
+  } catch (err) {
+    logWarn('read app version', err);
     return 'unknown';
   }
 }

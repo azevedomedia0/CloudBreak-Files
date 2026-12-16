@@ -33,6 +33,7 @@ export function formatDate(dateString: string): string {
       year: 'numeric',
     });
   } catch {
+    // Invalid date: show the raw value instead of failing the whole row.
     return dateString;
   }
 }

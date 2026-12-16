@@ -38,3 +38,9 @@ To ask, open an issue titled "ffmpeg source request" at <https://github.com/azev
 ### Using your own ffmpeg
 
 Set the `FFMPEG_PATH` environment variable to another ffmpeg binary, or delete the bundled copy; CloudBreak Files then falls back to an ffmpeg on your `PATH`.
+
+## Bundled fonts
+
+The app bundles these typefaces (Latin subsets, woff2) through the `@fontsource/*` npm packages, so no font is fetched from the network at runtime. Each is licensed under the **SIL Open Font License 1.1**; the license text ships in each package's `LICENSE` file under `node_modules/@fontsource/`.
+
+Inter, JetBrains Mono, Lora, Merriweather, Newsreader, Open Sans, Playfair Display, Plus Jakarta Sans, Roboto, Source Serif 4.

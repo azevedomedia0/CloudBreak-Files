@@ -19,6 +19,7 @@ import { useNotifications } from './hooks/useNotifications';
 import { useSidebarSources } from './hooks/useSidebarSources';
 import { useNavHistory, type NavLocation } from './hooks/useNavHistory';
 import { useSystemSearch } from './hooks/useSystemSearch';
+import { useStartupChecks } from './hooks/useStartupChecks';
 import { localPathFromFolderId } from './components/file-browser/FolderContextMenu';
 import { FILE_MENU_ACTION_EVENT, type FileMenuActionDetail } from './utils/fileMenuBus';
 import { mergeSystemSearchResults, systemSearchBridge } from './services/systemSearchBridge';
@@ -29,24 +30,15 @@ import { DropOverlay } from './components/DropOverlay';
 import { Toast } from './components/Toast';
 import { FileBrowser } from './components/FileBrowser';
 import { FileInspector } from './components/FileInspector';
-import { SystemTerminal } from './components/SystemTerminal';
-import { DocumentEditorModal } from './components/document-editor/DocumentEditorModal';
+import { ErrorBoundary } from './components/boundaries/ErrorBoundary';
+import { LazyPanel } from './components/boundaries/LazyPanel';
+import { lazyNamed } from './utils/lazyNamed';
 
 import {
   CloudAccount, FileItem, FolderItem, SharedLibrary,
   CloudProviderId, FileCategory,
 } from './types';
 import { createDefaultLocalFolders, DEFAULT_LOCAL_FOLDER_DEFS } from './utils/defaultLocalFolders';
-import { getFfmpegStatus } from './services/mediaBridge';
-import {
-  checkForAppUpdate,
-  currentAppVersion,
-  downloadAndInstallUpdate,
-  updaterAvailable,
-} from './services/updaterBridge';
-import { isTauri } from '@tauri-apps/api/core';
-import { whenIdle } from './utils/deferWork';
-import { desktopScanReady } from './utils/startupGate';
 import {
   AppPreferences,
   applyTheme,
@@ -71,6 +63,13 @@ import {
   type ContentSafetyReport,
 } from './utils/contentSafety';
 import { UntrustedContentGate } from './components/UntrustedContentGate';
+import { logError, logWarn, USER_NOTICE_EVENT } from './utils/logger';
+
+const SystemTerminal = lazyNamed(() => import('./components/SystemTerminal'), 'SystemTerminal');
+const DocumentEditorModal = lazyNamed(
+  () => import('./components/document-editor/DocumentEditorModal'),
+  'DocumentEditorModal',
+);
 
 export default function App() {
   // Accounts & Navigation States
@@ -120,8 +119,6 @@ export default function App() {
   const [sharingLibrary, setSharingLibrary] = useState<SharedLibrary | null>(null);
   const [isVaultSecurityOpen, setIsVaultSecurityOpen] = useState<boolean>(false);
   const [isProfileSettingsOpen, setIsProfileSettingsOpen] = useState<boolean>(false);
-  const [updateChecking, setUpdateChecking] = useState(false);
-  const [appVersion, setAppVersion] = useState<string | null>(null);
   const [userProfile, setUserProfileState] = useState<UserProfile>(() => loadProfile());
   const [isAddAccountOpen, setIsAddAccountOpen] = useState<boolean>(false);
   const [integratingAccount, setIntegratingAccount] = useState<CloudAccount | null>(null);
@@ -150,6 +147,16 @@ export default function App() {
     viewMode === 'columns' && isInspectorOpen && sidePanelMode === 'inspector' && !editingDocumentFile;
 
   const { toast: toastNotification, showToast } = useToast();
+
+  // Components without a toast prop report user-facing failures through `reportUserError`.
+  useEffect(() => {
+    const onNotice = (event: Event) => {
+      const message = (event as CustomEvent<string>).detail;
+      if (message) showToast(message);
+    };
+    window.addEventListener(USER_NOTICE_EVENT, onNotice);
+    return () => window.removeEventListener(USER_NOTICE_EVENT, onNotice);
+  }, [showToast]);
 
   const { isVaultUnlocked, handleToggleVaultLock } = useVault(appPreferences, showToast);
   const {
@@ -184,117 +191,7 @@ export default function App() {
     document.documentElement.classList.toggle('reduce-motion', appPreferences.reduceMotion);
   }, [appPreferences.reduceMotion]);
 
-  // One-time notice when the desktop app has no ffmpeg (dev builds / incomplete release).
-  useEffect(() => {
-    if (!isTauri()) return;
-    const key = 'cloudbreak.ffmpegMissingDismissed';
-    try {
-      if (localStorage.getItem(key) === '1') return;
-    } catch { /* private mode */ }
-    let cancelled = false;
-    const cancelIdle = whenIdle(() => {
-      void desktopScanReady.then(() => getFfmpegStatus()).then(status => {
-        if (cancelled || status.available) return;
-        showToast(status.installHint || 'ffmpeg is required for video trim and convert.');
-        try {
-          localStorage.setItem(key, '1');
-        } catch { /* ignore */ }
-      });
-    }, 2500);
-    return () => {
-      cancelled = true;
-      cancelIdle();
-    };
-  }, [showToast]);
-
-  // Remind when Full Disk Access is still off (native side opens Settings once on first launch).
-  useEffect(() => {
-    if (!isTauri()) return;
-    let cancelled = false;
-    const key = 'cloudbreak.fdaReminderDismissed';
-    const cancelIdle = whenIdle(() => {
-      void (async () => {
-        try {
-          await desktopScanReady;
-          if (localStorage.getItem(key) === '1') return;
-          const { fullDiskAccessGranted } = await import('./services/permissionsBridge');
-          const granted = await fullDiskAccessGranted();
-          if (cancelled || granted) return;
-          showToast('Turn on CloudBreak Files under System Settings → Privacy & Security → Full Disk Access');
-          try {
-            localStorage.setItem(key, '1');
-          } catch { /* ignore */ }
-        } catch {
-          // Browser or older build without the command.
-        }
-      })();
-    }, 3000);
-    return () => {
-      cancelled = true;
-      cancelIdle();
-    };
-  }, [showToast]);
-
-  // Resolve installed version + quiet launch check for a newer signed release.
-  useEffect(() => {
-    if (!isTauri()) return;
-    let cancelled = false;
-    void currentAppVersion().then(v => {
-      if (!cancelled) setAppVersion(v);
-    });
-    const key = 'cloudbreak.updatePromptDismissed';
-    const cancelIdle = whenIdle(() => {
-      void (async () => {
-        try {
-          await desktopScanReady;
-          if (!(await updaterAvailable())) return;
-          const result = await checkForAppUpdate();
-          if (cancelled || !result.available) return;
-          const dismissed = (() => {
-            try {
-              return localStorage.getItem(key);
-            } catch {
-              return null;
-            }
-          })();
-          if (dismissed === result.version) return;
-          showToast(`Update ${result.version} is available — open Profile → Preferences to install`);
-          try {
-            localStorage.setItem(key, result.version);
-          } catch { /* ignore */ }
-        } catch {
-          // Offline / private repo / no latest.json yet — quiet.
-        }
-      })();
-    }, 5000);
-    return () => {
-      cancelled = true;
-      cancelIdle();
-    };
-  }, [showToast]);
-
-  const handleCheckForUpdates = async () => {
-    if (!isTauri()) {
-      showToast('Updates are available in the desktop app');
-      return;
-    }
-    setUpdateChecking(true);
-    try {
-      const result = await checkForAppUpdate();
-      if (!result.available) {
-        showToast(`You’re on the latest version (${result.currentVersion})`);
-        return;
-      }
-      const note = result.notes ? ` — ${result.notes.slice(0, 80)}` : '';
-      showToast(`Downloading update ${result.version}${note}…`);
-      await downloadAndInstallUpdate(result.update);
-      // relaunch is called inside downloadAndInstallUpdate
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err));
-    } finally {
-      setUpdateChecking(false);
-    }
-  };
+  const { updateChecking, appVersion, handleCheckForUpdates } = useStartupChecks(showToast);
 
   useGlobalShortcuts({
     canQuickLook: !!selectedFileId && !editingPhotoFile && !editingDocumentFile && !playingVideoFile && !playingAudioFile && !sharingLibrary,
@@ -383,7 +280,9 @@ export default function App() {
     ) {
       try {
         rawBody = await localFs.readText(file.localPath);
-      } catch {
+      } catch (err) {
+        logError('read document from disk', err);
+        showToast(`Could not read “${file.name}” from disk: ${err instanceof Error ? err.message : String(err)}`);
         rawBody = undefined;
       }
     }
@@ -685,7 +584,9 @@ export default function App() {
     const text = sources.map(folder => folder.name).join('\n');
     try {
       await navigator.clipboard.writeText(text);
-    } catch { /* ignore */ }
+    } catch (err) {
+      logWarn('copy folder names to system clipboard', err);
+    }
     showToast(sources.length === 1 ? `Copied “${sources[0].name}”` : `Copied ${sources.length} folders`);
   }, [showToast]);
 
@@ -845,47 +746,53 @@ export default function App() {
           <div className="flex flex-1 overflow-hidden relative">
             
             {/* macOS Finder Sidebar */}
-            <Sidebar
-              accounts={accounts}
-              selectedAccountId={selectedAccountId}
-              onSelectAccount={selectAccount}
-              folders={folders}
-              selectedFolderId={selectedFolderId}
-              onSelectFolder={selectFolder}
-              sharedLibraries={sharedLibraries}
-              selectedLibraryId={selectedLibraryId}
-              onSelectLibrary={selectLibrary}
-              onOpenAddAccount={() => setIsAddAccountOpen(true)}
-              onOpenVaultSecurity={() => setIsVaultSecurityOpen(true)}
-              onOpenProfileSettings={() => setIsProfileSettingsOpen(true)}
-              onOpenAccountSettings={acc => setIntegratingAccount(acc)}
-              userProfile={userProfile}
-              onOpenShareModal={lib => setSharingLibrary(lib)}
-              isVaultUnlocked={isVaultUnlocked}
-              compact={appPreferences.compactSidebar}
-              width={sidebarWidth}
-              isCollapsed={isSidebarCollapsed}
-              onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
-              onAddFavorite={() => setIsAddFavoriteOpen(true)}
-              onAddNewFolder={handleAddLocalFolderFromDisk}
-              onRescanLocalFolders={handleRescanLocalFolders}
-              isRescanningLocal={isRescanningLocal}
-              onAddNewIncomingLibrary={() => setIsJoinIncomingOpen(true)}
-              onAddNewOutgoingLibrary={() => setIsNewLibraryOpen(true)}
-              onAddNewSharedLibrary={() => setIsNewLibraryOpen(true)}
-              onAddNetworkServer={() => setIsConnectServerOpen(true)}
-              customFavorites={customFavorites}
-              networkServers={networkServers}
-              removableDevices={removableDevices}
-              onEjectDevice={handleEjectDevice}
-              onSelectRemovableDevice={handleSelectRemovableDevice}
-              selectedRemovableDeviceId={selectedSourceId}
-              onSelectNetworkServer={handleSelectNetworkServer}
-              selectedNetworkServerId={selectedSourceId}
-              swarmStatus={swarmStatus}
-              selectedSourceId={selectedSourceId}
-              onSelectFavoriteSource={openSource}
-            />
+            <ErrorBoundary
+              name="Sidebar"
+              panelClassName="flex shrink-0 items-center justify-center p-3 overflow-y-auto"
+              resetKeys={[isSidebarCollapsed]}
+            >
+              <Sidebar
+                accounts={accounts}
+                selectedAccountId={selectedAccountId}
+                onSelectAccount={selectAccount}
+                folders={folders}
+                selectedFolderId={selectedFolderId}
+                onSelectFolder={selectFolder}
+                sharedLibraries={sharedLibraries}
+                selectedLibraryId={selectedLibraryId}
+                onSelectLibrary={selectLibrary}
+                onOpenAddAccount={() => setIsAddAccountOpen(true)}
+                onOpenVaultSecurity={() => setIsVaultSecurityOpen(true)}
+                onOpenProfileSettings={() => setIsProfileSettingsOpen(true)}
+                onOpenAccountSettings={acc => setIntegratingAccount(acc)}
+                userProfile={userProfile}
+                onOpenShareModal={lib => setSharingLibrary(lib)}
+                isVaultUnlocked={isVaultUnlocked}
+                compact={appPreferences.compactSidebar}
+                width={sidebarWidth}
+                isCollapsed={isSidebarCollapsed}
+                onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
+                onAddFavorite={() => setIsAddFavoriteOpen(true)}
+                onAddNewFolder={handleAddLocalFolderFromDisk}
+                onRescanLocalFolders={handleRescanLocalFolders}
+                isRescanningLocal={isRescanningLocal}
+                onAddNewIncomingLibrary={() => setIsJoinIncomingOpen(true)}
+                onAddNewOutgoingLibrary={() => setIsNewLibraryOpen(true)}
+                onAddNewSharedLibrary={() => setIsNewLibraryOpen(true)}
+                onAddNetworkServer={() => setIsConnectServerOpen(true)}
+                customFavorites={customFavorites}
+                networkServers={networkServers}
+                removableDevices={removableDevices}
+                onEjectDevice={handleEjectDevice}
+                onSelectRemovableDevice={handleSelectRemovableDevice}
+                selectedRemovableDeviceId={selectedSourceId}
+                onSelectNetworkServer={handleSelectNetworkServer}
+                selectedNetworkServerId={selectedSourceId}
+                swarmStatus={swarmStatus}
+                selectedSourceId={selectedSourceId}
+                onSelectFavoriteSource={openSource}
+              />
+            </ErrorBoundary>
 
             {/* Sidebar Draggable Splitter Handle */}
             {!isSidebarCollapsed && (
@@ -903,97 +810,109 @@ export default function App() {
 
             {/* Central File Explorer — document editor replaces the browser pane when open */}
             {editingDocumentFile ? (
-              <DocumentEditorModal
-                key={editingDocumentFile.id}
-                file={editingDocumentFile}
-                isOpen={true}
-                embedded
+              <LazyPanel
+                name="Document editor"
+                variant="panel"
                 onClose={() => setEditingDocumentFile(null)}
-                onSave={updated => {
-                  handleSaveDocument(updated);
-                  setEditingDocumentFile(updated);
-                }}
-              />
+                resetKeys={[editingDocumentFile.id]}
+              >
+                <DocumentEditorModal
+                  key={editingDocumentFile.id}
+                  file={editingDocumentFile}
+                  isOpen={true}
+                  embedded
+                  onClose={() => setEditingDocumentFile(null)}
+                  onSave={updated => {
+                    handleSaveDocument(updated);
+                    setEditingDocumentFile(updated);
+                  }}
+                />
+              </LazyPanel>
             ) : (
-              <FileBrowser
-                files={filteredFiles}
-                selectedSourceId={selectedSourceId}
-                accounts={accounts}
-                selectedAccountId={selectedAccountId}
-                selectedFolder={selectedFolder}
-                selectedLibrary={selectedLibrary}
-                selectedCategory={selectedCategory}
-                selectedFileId={selectedFileId}
-                viewMode={viewMode}
-                playingAudioFile={playingAudioFile}
-                audioPlaylist={files.filter(f => f.category === 'audio')}
-                onSelectFile={file => openFileSelection(file)}
-                onEditPhoto={file => { void openPhotoFile(file); }}
-                onOpenDocument={file => { void openDocumentFile(file); }}
-                onOpenVideo={async file => {
-                  openFileSelection(file);
-                  setPlayingAudioFile(null);
-                  if (file.tags.includes('P2P') && file.encryption?.algorithm === 'AES-256-GCM') {
-                    const lib = sharedLibraries.find(l => l.fileIds.includes(file.id));
-                    if (lib) {
-                      try {
-                        showToast('Decrypting P2P stream…');
-                        const blob = await p2pBridge.assembleFileBlob(lib.id, file.id, file.mimeType);
-                        const url = URL.createObjectURL(blob);
-                        setPlayingVideoFile({ ...file, url });
-                        return;
-                      } catch (err) {
-                        showToast(err instanceof Error ? err.message : String(err));
+              <ErrorBoundary
+                name="File browser"
+                resetKeys={[selectedFolderId, selectedAccountId, selectedLibraryId, selectedSourceId, viewMode]}
+              >
+                <FileBrowser
+                  files={filteredFiles}
+                  selectedSourceId={selectedSourceId}
+                  accounts={accounts}
+                  selectedAccountId={selectedAccountId}
+                  selectedFolder={selectedFolder}
+                  selectedLibrary={selectedLibrary}
+                  selectedCategory={selectedCategory}
+                  selectedFileId={selectedFileId}
+                  viewMode={viewMode}
+                  playingAudioFile={playingAudioFile}
+                  audioPlaylist={files.filter(f => f.category === 'audio')}
+                  onSelectFile={file => openFileSelection(file)}
+                  onEditPhoto={file => { void openPhotoFile(file); }}
+                  onOpenDocument={file => { void openDocumentFile(file); }}
+                  onOpenVideo={async file => {
+                    openFileSelection(file);
+                    setPlayingAudioFile(null);
+                    if (file.tags.includes('P2P') && file.encryption?.algorithm === 'AES-256-GCM') {
+                      const lib = sharedLibraries.find(l => l.fileIds.includes(file.id));
+                      if (lib) {
+                        try {
+                          showToast('Decrypting P2P stream…');
+                          const blob = await p2pBridge.assembleFileBlob(lib.id, file.id, file.mimeType);
+                          const url = URL.createObjectURL(blob);
+                          setPlayingVideoFile({ ...file, url });
+                          return;
+                        } catch (err) {
+                          showToast(err instanceof Error ? err.message : String(err));
+                        }
                       }
                     }
-                  }
-                  setPlayingVideoFile(file);
-                }}
-                onOpenAudio={file => {
-                  setPlayingVideoFile(null);
-                  openFileSelection(file);
-                  setPlayingAudioFile(file);
-                }}
-                onCloseAudio={() => setPlayingAudioFile(null)}
-                onShareFile={file => {
-                  const firstLib = sharedLibraries[0];
-                  if (firstLib) setSharingLibrary(firstLib);
-                }}
-                onToggleEncrypt={handleToggleEncrypt}
-                onDeleteFile={handleDeleteFile}
-                onBatchRestore={handleBatchRestore}
-                onBatchDelete={handleBatchDelete}
-                onRenameFile={handleRenameFile}
-                onDuplicateFiles={handleDuplicateFiles}
-                onCopyFiles={handleCopyFileNames}
-                onToggleTag={handleToggleTag}
-                onUnzipFile={file => { void handleUnzipFile(file); }}
-                onOpenQuickLook={() => setIsQuickLookOpen(true)}
-                folders={folders}
-                onSelectFolder={id => {
-                  if (selectedCategory === 'files' || selectedCategory === 'photo' || selectedCategory === 'video') {
-                    setSelectedCategory('all');
-                  }
-                  selectFolder(id);
-                }}
-                onRenameFolder={(id, name) => { void handleRenameFolder(id, name); }}
-                onDuplicateFolders={handleDuplicateFolders}
-                onCopyFolders={foldersToCopy => { void handleCopyFolders(foldersToCopy); }}
-                onDeleteFolders={foldersToDelete => { void handleDeleteFolders(foldersToDelete); }}
-                onToggleFolderTag={handleToggleFolderTag}
-                onShareFolder={() => {
-                  const firstLib = sharedLibraries[0];
-                  if (firstLib) setSharingLibrary(firstLib);
-                  else showToast('Create a P2P library to share');
-                }}
-                swarmStatus={swarmStatus}
-                onCopyLibraryInvite={() => { void copyLibraryInvite(); }}
-                onRefreshSwarm={() => { void refreshSwarm(); }}
-                hugContent={columnsInspectorLayout}
-                systemSearchActive={searchQuery.trim().length >= 2 && systemSearchBridge.available()}
-                systemSearching={systemSearching}
-                systemHitCount={systemResults.length}
-              />
+                    setPlayingVideoFile(file);
+                  }}
+                  onOpenAudio={file => {
+                    setPlayingVideoFile(null);
+                    openFileSelection(file);
+                    setPlayingAudioFile(file);
+                  }}
+                  onCloseAudio={() => setPlayingAudioFile(null)}
+                  onShareFile={file => {
+                    const firstLib = sharedLibraries[0];
+                    if (firstLib) setSharingLibrary(firstLib);
+                  }}
+                  onToggleEncrypt={handleToggleEncrypt}
+                  onDeleteFile={handleDeleteFile}
+                  onBatchRestore={handleBatchRestore}
+                  onBatchDelete={handleBatchDelete}
+                  onRenameFile={handleRenameFile}
+                  onDuplicateFiles={handleDuplicateFiles}
+                  onCopyFiles={handleCopyFileNames}
+                  onToggleTag={handleToggleTag}
+                  onUnzipFile={file => { void handleUnzipFile(file); }}
+                  onOpenQuickLook={() => setIsQuickLookOpen(true)}
+                  folders={folders}
+                  onSelectFolder={id => {
+                    if (selectedCategory === 'files' || selectedCategory === 'photo' || selectedCategory === 'video') {
+                      setSelectedCategory('all');
+                    }
+                    selectFolder(id);
+                  }}
+                  onRenameFolder={(id, name) => { void handleRenameFolder(id, name); }}
+                  onDuplicateFolders={handleDuplicateFolders}
+                  onCopyFolders={foldersToCopy => { void handleCopyFolders(foldersToCopy); }}
+                  onDeleteFolders={foldersToDelete => { void handleDeleteFolders(foldersToDelete); }}
+                  onToggleFolderTag={handleToggleFolderTag}
+                  onShareFolder={() => {
+                    const firstLib = sharedLibraries[0];
+                    if (firstLib) setSharingLibrary(firstLib);
+                    else showToast('Create a P2P library to share');
+                  }}
+                  swarmStatus={swarmStatus}
+                  onCopyLibraryInvite={() => { void copyLibraryInvite(); }}
+                  onRefreshSwarm={() => { void refreshSwarm(); }}
+                  hugContent={columnsInspectorLayout}
+                  systemSearchActive={searchQuery.trim().length >= 2 && systemSearchBridge.available()}
+                  systemSearching={systemSearching}
+                  systemHitCount={systemResults.length}
+                />
+              </ErrorBoundary>
             )}
 
             {/* Spacer so Columns view keeps equal-width panes while the inspector sits on the right. */}
@@ -1014,63 +933,76 @@ export default function App() {
             )}
 
             {isInspectorOpen && sidePanelMode === 'terminal' && (
-              <SystemTerminal
-                width={inspectorWidth}
-                context={{
-                  cwdLabel: activePathTitle || 'All Files',
-                  userName: userProfile.name,
-                  isVaultUnlocked,
-                  peerId: swarmStatus?.peerId ?? null,
-                  fileNames: filteredFiles.map(f => sanitizeContextLabel(f.name)),
-                  libraryNames: sharedLibraries.map(l => sanitizeContextLabel(l.name)),
-                }}
-              />
+              <LazyPanel
+                name="Terminal"
+                variant="panel"
+                panelClassName="flex shrink-0 items-center justify-center p-3 overflow-y-auto"
+                onClose={() => setIsInspectorOpen(false)}
+              >
+                <SystemTerminal
+                  width={inspectorWidth}
+                  context={{
+                    cwdLabel: activePathTitle || 'All Files',
+                    userName: userProfile.name,
+                    isVaultUnlocked,
+                    peerId: swarmStatus?.peerId ?? null,
+                    fileNames: filteredFiles.map(f => sanitizeContextLabel(f.name)),
+                    libraryNames: sharedLibraries.map(l => sanitizeContextLabel(l.name)),
+                  }}
+                />
+              </LazyPanel>
             )}
 
             {isInspectorOpen && sidePanelMode === 'inspector' && (
-              <FileInspector
-                file={selectedFile ?? editingDocumentFile}
-                photoNav={photoNav}
-                accounts={accounts}
-                folders={folders}
-                isOpen={true}
-                onEditPhoto={file => { void openPhotoFile(file); }}
-                onOpenDocument={file => { void openDocumentFile(file); }}
-                onOpenVideo={(file, tab) => {
-                  openFileSelection(file);
-                  setPlayingAudioFile(null);
-                  setPlayingVideoFile(file);
-                  if (tab) setVideoPlayerInitialTab(tab);
-                }}
-                onOpenAudio={file => {
-                  setPlayingVideoFile(null);
-                  openFileSelection(file);
-                  setPlayingAudioFile(file);
-                }}
-                onShare={file => {
-                  const firstLib = sharedLibraries[0];
-                  if (firstLib) setSharingLibrary(firstLib);
-                }}
-                onToggleEncrypt={handleToggleEncrypt}
-                onDeleteFile={handleDeleteFile}
-                onUnzipFile={file => { void handleUnzipFile(file); }}
-                onCopyFile={file => { void handleCopyFileNames([file]); }}
-                onPasteFiles={() => {
-                  const target = selectedFile ?? editingDocumentFile;
-                  if (!target) return;
-                  handlePasteFiles({
-                    folderId: target.folderId,
-                    folderPath: target.folderPath,
-                    accountId: target.accountId,
-                  });
-                }}
-                onRenameFile={handleRenameFile}
-                onMoveFile={handleMoveFile}
-                onCompressFile={handleCompressFile}
-                onNewFolder={() => setIsNewFolderOpen(true)}
-                canPaste={clipboardFileIds.length > 0}
-                width={inspectorWidth}
-              />
+              <ErrorBoundary
+                name="Inspector"
+                panelClassName="flex shrink-0 items-center justify-center p-3 overflow-y-auto"
+                resetKeys={[selectedFile?.id ?? editingDocumentFile?.id]}
+              >
+                <FileInspector
+                  file={selectedFile ?? editingDocumentFile}
+                  photoNav={photoNav}
+                  accounts={accounts}
+                  folders={folders}
+                  isOpen={true}
+                  onEditPhoto={file => { void openPhotoFile(file); }}
+                  onOpenDocument={file => { void openDocumentFile(file); }}
+                  onOpenVideo={(file, tab) => {
+                    openFileSelection(file);
+                    setPlayingAudioFile(null);
+                    setPlayingVideoFile(file);
+                    if (tab) setVideoPlayerInitialTab(tab);
+                  }}
+                  onOpenAudio={file => {
+                    setPlayingVideoFile(null);
+                    openFileSelection(file);
+                    setPlayingAudioFile(file);
+                  }}
+                  onShare={file => {
+                    const firstLib = sharedLibraries[0];
+                    if (firstLib) setSharingLibrary(firstLib);
+                  }}
+                  onToggleEncrypt={handleToggleEncrypt}
+                  onDeleteFile={handleDeleteFile}
+                  onUnzipFile={file => { void handleUnzipFile(file); }}
+                  onCopyFile={file => { void handleCopyFileNames([file]); }}
+                  onPasteFiles={() => {
+                    const target = selectedFile ?? editingDocumentFile;
+                    if (!target) return;
+                    handlePasteFiles({
+                      folderId: target.folderId,
+                      folderPath: target.folderPath,
+                      accountId: target.accountId,
+                    });
+                  }}
+                  onRenameFile={handleRenameFile}
+                  onMoveFile={handleMoveFile}
+                  onCompressFile={handleCompressFile}
+                  onNewFolder={() => setIsNewFolderOpen(true)}
+                  canPaste={clipboardFileIds.length > 0}
+                  width={inspectorWidth}
+                />
+              </ErrorBoundary>
             )}
           </div>
 

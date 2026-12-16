@@ -9,6 +9,7 @@ import {
   TEXT_UPLOAD_MAX_BYTES,
 } from './documentKind';
 import { prepareDocumentBodyForOpen } from './contentSafety';
+import { logWarn } from './logger';
 const MAX_DEPTH = 12;
 const MAX_FILES = 25_000;
 
@@ -100,7 +101,9 @@ async function fileToItem(
       const raw = await file.text();
       const asHtml = !isPlainTextDocument(probe) || /\.html?$/i.test(file.name) || mimeType === 'text/html';
       documentBody = prepareDocumentBodyForOpen(raw, { treatAsHtml: asHtml }).body;
-    } catch {
+    } catch (err) {
+      // The file is still listed; it just has no editable body.
+      logWarn(`read text of ${file.name}`, err);
       documentBody = undefined;
     }
   }
@@ -200,8 +203,9 @@ async function walkDirectory(
               });
             }
           }
-        } catch {
+        } catch (err) {
           // TCC / permission — keep the library folder tile.
+          logWarn('open photo library originals folder', err);
         }
       } else if (!opaque) {
         await walkDirectory(entry as DirHandle, {
@@ -225,7 +229,7 @@ async function walkDirectory(
         });
         opts.files.push(item);
       } catch {
-        // Skip unreadable entries (permission, aliases, etc.)
+        // Skip unreadable entries (permissions, broken aliases). Expected in real folders, so not logged per entry.
       }
     }
   }
@@ -313,7 +317,8 @@ export async function importLocalFolderAtPath(
     uniqueRoots.map(async path => {
       try {
         return await localFs.scanFolder(path);
-      } catch {
+      } catch (err) {
+        logWarn(`scan folder “${folder.name}”`, err);
         return { entries: [] as LocalEntry[], truncated: false };
       }
     }),

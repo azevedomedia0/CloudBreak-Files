@@ -1,8 +1,17 @@
-import {createRoot} from 'react-dom/client';
+import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
+import { ErrorBoundary } from './components/boundaries/ErrorBoundary';
+import { installGlobalErrorLogging } from './utils/logger';
+import './fonts';
 import './index.css';
 
-createRoot(document.getElementById('root')!).render(<App />);
+installGlobalErrorLogging();
+
+createRoot(document.getElementById('root')!).render(
+  <ErrorBoundary name="CloudBreak Files" variant="app">
+    <App />
+  </ErrorBoundary>,
+);
 
 // Development builds only: the in-app self-test (see src/selftest.ts). Stripped from release bundles.
 if (import.meta.env.DEV) {

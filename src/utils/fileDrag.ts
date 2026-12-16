@@ -42,7 +42,7 @@ export function readDroppedPaths(dataTransfer: DataTransfer): string[] {
       const parsed = JSON.parse(raw) as DraggedFilePayload;
       if (parsed?.path) paths.push(parsed.path);
     } catch {
-      /* ignore */
+      /* Not our payload (another app can set this type); fall through to the dropped files. */
     }
   }
 

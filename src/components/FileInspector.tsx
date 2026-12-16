@@ -26,6 +26,7 @@ import { EditPhotoIcon } from './file-browser/EditPhotoIcon';
 import { VideoTrimIcon } from './video-player/VideoTrimIcon';
 
 import { PhotoNav, PhotoNavArrows } from './PhotoNavArrows';
+import { logWarn } from '../utils/logger';
 
 interface FileInspectorProps {
   file: FileItem | null;
@@ -113,6 +114,7 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
       videoRef.current.pause();
       setIsPlaying(false);
     } else {
+      // Play can reject when interrupted by a new load or pause; the UI state follows the element's events.
       videoRef.current.play().catch(() => {});
       setIsPlaying(true);
     }
@@ -571,7 +573,7 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
                   type="button"
                   onClick={() => {
                     if (file.localPath && previewBridge.available()) {
-                      void previewBridge.openWithDefault(file.localPath).catch(() => {});
+                      previewBridge.openWithDefaultOrReport(file.localPath, file.name);
                     }
                   }}
                   className="col-span-2 h-9 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-200 flex items-center justify-center gap-1.5 text-xs font-medium transition-all shadow-xs cursor-pointer"
@@ -586,7 +588,10 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
                   type="button"
                   onClick={() => {
                     if (file.localPath && previewBridge.available()) {
-                      void previewBridge.openWithDefault(file.localPath).catch(() => onOpenDocument(file));
+                      void previewBridge.openWithDefault(file.localPath).catch(err => {
+                        logWarn('open with default app; using the built-in viewer', err);
+                        onOpenDocument(file);
+                      });
                     } else {
                       onOpenDocument(file);
                     }

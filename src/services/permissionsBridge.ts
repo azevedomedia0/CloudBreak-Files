@@ -4,12 +4,15 @@
  */
 
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { logWarn } from '../utils/logger';
 
 export async function fullDiskAccessGranted(): Promise<boolean> {
   if (!isTauri()) return true;
   try {
     return await invoke<boolean>('macos_full_disk_access_status');
-  } catch {
+  } catch (err) {
+    // Older build without the command: assume granted so the reminder does not nag.
+    logWarn('full disk access status', err);
     return true;
   }
 }

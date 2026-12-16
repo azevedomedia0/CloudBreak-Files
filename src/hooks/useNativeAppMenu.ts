@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { Menu, MenuItem, PredefinedMenuItem, Submenu } from '@tauri-apps/api/menu';
 import { emitFileMenuAction, type FileMenuAction } from '../utils/fileMenuBus';
+import { logWarn } from '../utils/logger';
 
 export type NativeAppMenuState = {
   hasSelection: boolean;
@@ -153,6 +154,7 @@ export function useNativeAppMenu(state: NativeAppMenuState) {
         // Windows default already has a File submenu; replace by inserting ours at 0.
         const existing = await menu.items();
         const firstText = existing[0] && 'text' in existing[0]
+          // A menu item whose label cannot be read is treated as "not File".
           ? await (existing[0] as Submenu).text().catch(() => '')
           : '';
         const insertAt = firstText === 'File' ? 0 : Math.min(1, existing.length);
@@ -166,6 +168,7 @@ export function useNativeAppMenu(state: NativeAppMenuState) {
         let helpMenu: Submenu | null = null;
         for (const item of afterFile) {
           if (!('text' in item) || !('append' in item)) continue;
+          // An unreadable label just means this item is not the Help menu.
           const label = await (item as Submenu).text().catch(() => '');
           if (label === 'Help') {
             helpMenu = item as Submenu;
@@ -190,7 +193,7 @@ export function useNativeAppMenu(state: NativeAppMenuState) {
 
         await menu.setAsAppMenu();
       } catch (err) {
-        console.warn('Native File menu failed:', err);
+        logWarn('native File menu', err);
       }
     })();
 

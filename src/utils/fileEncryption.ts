@@ -41,7 +41,7 @@ function revokeIfBlob(url: string | undefined): void {
     try {
       URL.revokeObjectURL(url);
     } catch {
-      /* ignore */
+      /* revoking an already-revoked URL is harmless */
     }
   }
 }

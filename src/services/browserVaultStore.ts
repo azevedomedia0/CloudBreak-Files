@@ -83,7 +83,7 @@ export function clearBrowserVerifier(): void {
   try {
     localStorage.removeItem(STORAGE_KEY);
   } catch {
-    /* ignore */
+    /* only used by tests and explicit resets; a storage error here leaves the verifier in place */
   }
 }
 

@@ -5,6 +5,7 @@
  */
 
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { logWarn } from '../utils/logger';
 
 export interface P2pIdentity {
   peerId: string;
@@ -398,8 +399,9 @@ export const p2pBridge = {
         return new Blob([await res.arrayBuffer()], {
           type: mimeType || mat.mimeType || 'application/octet-stream',
         });
-      } catch {
+      } catch (err) {
         // Fall back to chunk streaming if materialize fails.
+        logWarn('assemble p2p file via temp file; streaming chunks instead', err);
         const first = await this.streamChunk(libraryId, fileId, 0);
         const parts: Uint8Array[] = [b64decode(first.contentBase64)];
         for (let i = 1; i < first.totalChunks; i++) {

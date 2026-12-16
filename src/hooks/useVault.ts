@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { rustBridge } from '../services/rustBridge';
 import type { AppPreferences } from '../utils/appPreferences';
+import { logError } from '../utils/logger';
 
 /** Vault lock state, with auto-lock after the idle timeout from preferences. */
 export function useVault(appPreferences: AppPreferences, showToast: (message: string) => void) {
@@ -38,8 +39,9 @@ export function useVault(appPreferences: AppPreferences, showToast: (message: st
             if (appPreferences.securityAlerts) {
               showToast('Vault auto-locked after idle timeout');
             }
-          } catch {
-            // ignore
+          } catch (err) {
+            logError('vault auto-lock', err);
+            showToast(`Could not auto-lock the vault: ${err instanceof Error ? err.message : String(err)}`);
           }
         })();
       }, ms);

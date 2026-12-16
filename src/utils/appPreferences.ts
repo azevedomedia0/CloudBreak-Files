@@ -1,4 +1,5 @@
 import type { UserProfile } from '../components/ProfileSettingsModal';
+import { logWarn } from './logger';
 
 export type AppViewMode = 'icons' | 'list' | 'columns' | 'gallery';
 export type AppTheme = 'dark' | 'midnight' | 'graphite' | 'light';
@@ -68,7 +69,9 @@ function readJson<T>(key: string): unknown {
     const raw = localStorage.getItem(key);
     if (!raw) return null;
     return JSON.parse(raw) as unknown;
-  } catch {
+  } catch (err) {
+    // Unreadable or corrupt saved settings: defaults apply.
+    logWarn(`read saved ${key}`, err);
     return null;
   }
 }

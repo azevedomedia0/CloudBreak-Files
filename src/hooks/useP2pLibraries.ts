@@ -7,6 +7,7 @@ import { localFs } from '../services/localFsBridge';
 import { isTauri } from '@tauri-apps/api/core';
 import { whenIdle } from '../utils/deferWork';
 import { desktopScanReady } from '../utils/startupGate';
+import { logAndFallback, logError, logWarn } from '../utils/logger';
 
 const MAX_BASE64_P2P_BYTES = 32 * 1024 * 1024;
 
@@ -52,8 +53,9 @@ export function useP2pLibraries({
               if (rec.direction === 'outgoing' && rec.isSeeding) {
                 try {
                   await p2pBridge.startSeeding(rec.libraryId);
-                } catch {
-                  // ignore per-library resume failures
+                } catch (err) {
+                  // One library failing to resume must not stop the others.
+                  logWarn('resume p2p seeding', err);
                 }
               }
             }
@@ -68,8 +70,9 @@ export function useP2pLibraries({
           } catch {
             // Browser preview has no tray
           }
-        } catch {
-          // Browser / first launch — identity created on first seed/join
+        } catch (err) {
+          // Browser preview / first launch: the identity is created on the first seed or join.
+          logWarn('p2p startup sync', err);
         }
       })();
     }, 800);
@@ -149,8 +152,9 @@ export function useP2pLibraries({
           mimeType: f.mimeType,
           contentBase64: btoa(binary),
         });
-      } catch {
-        // skip files that cannot be read
+      } catch (err) {
+        logWarn('read file for new p2p library', err);
+        showToast(`Could not read “${f.name}”; it was left out of the library.`);
       }
     }
     if (!payloadFiles.length) {
@@ -211,7 +215,8 @@ export function useP2pLibraries({
     try {
       await navigator.clipboard.writeText(result.invite);
       showToast(`Seeding “${form.name}”${peerNote} — invite copied to clipboard`);
-    } catch {
+    } catch (err) {
+      logWarn('copy p2p invite to clipboard', err);
       showToast(`Seeding “${form.name}”${peerNote} — export invite from Share`);
     }
   };
@@ -257,7 +262,8 @@ export function useP2pLibraries({
               url = localFs.assetUrl(mat.path);
               sizeBytes = mat.sizeBytes;
               mimeType = mat.mimeType || entry.mimeType;
-            } catch {
+            } catch (err) {
+              logWarn('materialize p2p file; reading chunks instead', err);
               const decrypted = await p2pBridge.readFile(newLib.id, entry.fileId);
               const bytes = Uint8Array.from(atob(decrypted.contentBase64), c => c.charCodeAt(0));
               const blob = new Blob([bytes], { type: decrypted.mimeType || entry.mimeType });
@@ -302,7 +308,7 @@ export function useP2pLibraries({
             version: 1,
           });
         } catch {
-          // chunk not local yet
+          // Expected while syncing: this file's chunks have not arrived from the swarm yet.
         }
       }
       if (imported.length) {
@@ -311,8 +317,9 @@ export function useP2pLibraries({
         setSharedLibraries(prev => prev.map(l => (l.id === newLib.id ? newLib : l)));
         setSelectedFileId(imported[0].id);
       }
-    } catch {
-      // manifest may arrive after swarm sync
+    } catch (err) {
+      // The manifest may arrive after the swarm syncs, so this is not shown to the user.
+      logWarn('import p2p library manifest', err);
     }
 
     showToast(

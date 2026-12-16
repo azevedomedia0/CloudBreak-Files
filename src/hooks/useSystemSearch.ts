@@ -4,6 +4,7 @@ import {
   hitToFileItem,
   systemSearchBridge,
 } from '../services/systemSearchBridge';
+import { logAndFallback, logWarn } from '../utils/logger';
 
 const DEBOUNCE_MS = 320;
 const MIN_QUERY = 2;
@@ -22,7 +23,7 @@ export function useSystemSearch(searchQuery: string): {
       setSystemResults([]);
       setSystemSearching(false);
       if (systemSearchBridge.available()) {
-        void systemSearchBridge.clear().catch(() => {});
+        void systemSearchBridge.clear().catch(logAndFallback('clear system search', undefined));
       }
       return;
     }
@@ -40,7 +41,8 @@ export function useSystemSearch(searchQuery: string): {
               .map(hitToFileItem),
           );
         })
-        .catch(() => {
+        .catch(err => {
+          logWarn('system search', err);
           if (!cancelled) setSystemResults([]);
         })
         .finally(() => {
