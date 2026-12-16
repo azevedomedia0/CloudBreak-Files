@@ -469,15 +469,16 @@ export function useFileActions({
   };
 
   // Upload Files — encrypt with the vault session key when the vault is unlocked.
-  const handleUploadFiles = async (fileList: FileList) => {
+  const handleUploadFiles = async (fileList: FileList | File[]) => {
+    const picked = Array.from(fileList);
     const targetAccountId: CloudProviderId = selectedAccountId === 'all' ? 's3' : selectedAccountId;
     const newItems: FileItem[] = [];
     const unlocked = isVaultUnlocked || (await rustBridge.isVaultUnlocked());
     let encryptedCount = 0;
     let plainCount = 0;
 
-    for (let i = 0; i < fileList.length; i++) {
-      const file = fileList[i];
+    for (let i = 0; i < picked.length; i++) {
+      const file = picked[i];
       const mimeType = file.type || 'application/octet-stream';
       const category = classifyUploadCategory(file.name, mimeType);
       const isVideo = category === 'video';

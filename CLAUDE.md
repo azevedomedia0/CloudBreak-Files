@@ -14,6 +14,7 @@ Tauri 2 + React 19 + Vite + Tailwind 4 desktop app. It manages many cloud accoun
   - Editor text round-trip (what gets written to local files): `npm run test:editor`
 - Rust tests: `npm run test:rust` (= `cd src-tauri && cargo test`; plus one hand-run Trash test: `cargo test trash_moves -- --ignored`). On Linux it needs the WebKitGTK dev packages from the `rust` job in `ci.yml` and a current stable Rust (old toolchains such as 1.83 cannot parse newer crates).
 - Crypto interop, both sides (Rust unit tests, then Web Crypto): `npm run test:crypto`
+- Upload picker regression (manual; needs a dev server and Playwright, see the script header): `BASE_URL=http://localhost:3000 npx tsx scripts/upload-picker-test.mts`
 - Desktop app: `npm run tauri dev`
 - In-app self-test (runs inside the real desktop app, debug build only): `npm run test:app`. It checks vault unlock and `vault.json`, the security policy, the asset protocol, local file saves, the path limits, video trim and save, drag permission and toolbar spacing. It uses a throwaway app data folder. Needs port 3000 free and ffmpeg.
 - Release build: `npm run build:mac` (universal Apple Silicon + Intel; see `docs/notarized-distribution.md`; sets `CARGO_TARGET_DIR` outside OneDrive, `MACOSX_DEPLOYMENT_TARGET=11.0`)

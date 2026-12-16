@@ -755,8 +755,10 @@ export default function App() {
         multiple
         className="hidden"
         onChange={e => {
-          if (e.target.files?.length) handleUploadFiles(e.target.files);
+          // Copy before clearing: the live FileList is emptied when value is reset.
+          const picked = Array.from(e.target.files ?? []);
           e.target.value = '';
+          if (picked.length) void handleUploadFiles(picked);
         }}
       />
 
