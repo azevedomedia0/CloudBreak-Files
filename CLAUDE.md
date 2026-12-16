@@ -27,6 +27,8 @@ Tauri 2 + React 19 + Vite + Tailwind 4 desktop app. It manages many cloud accoun
 - Updater keys: `npm run updater:keys` (private key in `~/.tauri/`; see `docs/auto-updates.md`)
 
 ## Notes
+- Crash log: a Rust panic hook (`src-tauri/src/crash_log.rs`) appends panics (thread, location, message, backtrace) to `cloudbreak.log` in the app log folder (1 MB cap, one `.log.1` kept). "Reveal Logs" is in the tray menu and on the error screen. The web view's own error buffer is not written to disk.
+- `cloud_http` timeouts: 30 s for provider hosts, 60 s for user-approved servers (Nextcloud); the policy cap (60 s) always applies.
 - Do not run `npm install` inside a OneDrive folder if you can avoid it. `node_modules` will sync. Use `CARGO_TARGET_DIR` outside OneDrive for Rust builds.
 - Never write Apple credentials, key IDs, key file paths, tokens or passwords into this file, the docs or commits. Release credentials live in the maintainer's shell or in GitHub Actions secrets.
 

@@ -1,5 +1,6 @@
 pub mod blocking;
 pub mod cloud_http;
+pub mod crash_log;
 pub mod commands;
 pub mod credentials_store;
 pub mod crypto;
@@ -42,6 +43,7 @@ pub fn run() {
         .manage(cloud_http::CloudHosts::default())
         .manage(LocalRoots::default())
         .setup(|app| {
+            crash_log::install(app.handle());
             local_fs::restore_roots(app.handle(), &app.state::<LocalRoots>());
             // Build the tray after the event loop starts so the main window can appear first.
             #[cfg(desktop)]
@@ -97,6 +99,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            crash_log::reveal_logs,
             commands::encrypt_data,
             commands::decrypt_data,
             commands::encrypt_session_data,
