@@ -185,16 +185,20 @@ export const cloudService = {
     const accountId = input.accountId || accountIdForProvider(input.provider);
     const saved = credentialStore.get(accountId);
     const sameProvider = saved?.provider === input.provider ? saved : null;
-    const accessToken = input.accessToken?.trim() || undefined;
-    const password = input.password?.trim() || undefined;
+    const typedToken = input.accessToken?.trim() || undefined;
+    const typedPassword = input.password?.trim() || undefined;
+    const typedSecret = Boolean(typedToken || typedPassword);
+    const accessToken = typedToken ?? (typedSecret ? undefined : sameProvider?.accessToken);
+    const password = typedPassword ?? (typedSecret ? undefined : sameProvider?.password);
     const creds: ProviderCredentials = {
       accountId,
       provider: input.provider,
       accessToken,
       username: input.username,
       password,
-      // A blank secret keeps the stored one (including OAuth tokens that never reach the webview).
-      authKind: accessToken || password ? undefined : sameProvider?.authKind,
+      // A blank secret keeps the stored one. On desktop it stays in the keychain and the webview holds
+      // none (including OAuth tokens); in the browser preview it is carried over from memory.
+      authKind: typedSecret ? undefined : sameProvider?.authKind,
       hasSecret: sameProvider?.hasSecret,
       endpoint: input.endpoint || defaultEndpoint(input.provider),
       updatedAt: new Date().toISOString(),

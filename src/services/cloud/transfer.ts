@@ -1,4 +1,5 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { mapTransportError, withAuth } from './http';
 import {
   CloudHttpRequest,
@@ -68,7 +69,6 @@ const browserChunk: ChunkTransport = async (req, chunk) => {
 };
 
 const tauriDownload: DownloadTransport = async (req, onProgress) => {
-  const { listen } = await import('@tauri-apps/api/event');
   const unlisten = await listen<{ transferId: string; done: number; total: number | null }>(
     'cloud-transfer-progress',
     event => {

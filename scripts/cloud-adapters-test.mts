@@ -524,4 +524,46 @@ await test('MEGA is reported as unsupported and never connects', async () => {
   assert.equal(cloudService.supportsFileOps('cloudflare_r2'), false);
 });
 
+await test('connecting with a pasted token saves it only after a good sync; a 401 saves nothing', async () => {
+  const { cloudService, credentialStore } = await import('../src/services/cloud/index.ts');
+  await credentialStore.hydrate();
+
+  reset(() => ok('expired', 401));
+  await assert.rejects(
+    () => cloudService.connectAndSync({ provider: 'Dropbox', accessToken: 'stale' }),
+    types.NeedsReconnectError,
+  );
+  assert.equal(credentialStore.has('dropbox'), false);
+
+  reset(req => {
+    if (req.url.endsWith('/users/get_current_account')) return ok({ email: 'me@x.io', name: { display_name: 'Me' } });
+    if (req.url.endsWith('/users/get_space_usage')) return ok({ used: 5, allocation: { allocated: 10 } });
+    if (req.url.endsWith('/files/list_folder')) return ok({ entries: [{ '.tag': 'file', id: 'id:1', name: 'a.txt', path_display: '/a.txt', size: 3 }], has_more: false });
+    return ok({}, 404);
+  });
+  const connected = await cloudService.connectAndSync({ provider: 'Dropbox', accessToken: ' good ' });
+  assert.equal(connected.info.email, 'me@x.io');
+  assert.equal(connected.library.files[0].remote?.remoteId, 'id:1');
+  assert.equal(sent[0].req.headers!.Authorization, 'Bearer good');
+  assert.equal(credentialStore.get('dropbox')?.authKind, 'token');
+
+  // Saving again with a blank token keeps the saved one.
+  sent = [];
+  await cloudService.connectAndSync({ provider: 'Dropbox', accessToken: '   ', username: undefined });
+  assert.equal(sent[0].req.headers!.Authorization, 'Bearer good');
+});
+
+await test('an account flagged needs-reconnect fails fast without touching the network', async () => {
+  const { cloudService, credentialStore } = await import('../src/services/cloud/index.ts');
+  await credentialStore.save({ accountId: 'gdrive', provider: 'Google Drive', authKind: 'oauth', hasSecret: true, needsReconnect: true, updatedAt: 'now' });
+  reset(() => ok({}));
+  await assert.rejects(() => cloudService.syncAccount('gdrive'), types.NeedsReconnectError);
+  await assert.rejects(
+    () => cloudService.uploadFile('gdrive', null, fakeSource(3), ctx()),
+    types.NeedsReconnectError,
+  );
+  assert.equal(sent.length, 0);
+  assert.equal(cloudService.hasCredentials('gdrive'), true);
+});
+
 console.log(`\n${passed} cloud adapter tests passed (mocked HTTP only; no provider was contacted)`);

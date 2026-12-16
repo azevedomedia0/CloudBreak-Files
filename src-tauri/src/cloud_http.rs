@@ -946,6 +946,23 @@ mod tests {
         assert!(!text.contains("from-webview"), "{text}");
     }
 
+    #[tokio::test]
+    async fn redirects_to_unlisted_hosts_are_blocked() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/start", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf).await;
+            let reply = "HTTP/1.1 302 Found\r\nLocation: https://evil.example/steal\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            stream.write_all(reply.as_bytes()).await.unwrap();
+        });
+        let client = build_client(&ApprovedHosts::default(), None, Some(Duration::from_secs(5))).unwrap();
+        let err = client.get(&url).send().await.unwrap_err();
+        assert!(format!("{err:?}").contains("Redirect blocked"), "{err:?}");
+    }
+
     #[test]
     fn only_known_methods_pass() {
         assert!(build_method("get").is_ok());
