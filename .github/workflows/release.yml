@@ -30,7 +30,8 @@ jobs:
             args: --target universal-apple-darwin --config src-tauri/tauri.ffmpeg.conf.json
             rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
           - os: windows-latest
-            args: ''
+            # tauri.conf.json lists only the macOS bundle types, so name the Windows one here.
+            args: --bundles nsis
             rust_targets: ''
     runs-on: ${{ matrix.os }}
     steps:
