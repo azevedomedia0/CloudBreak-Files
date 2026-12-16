@@ -1,14 +1,15 @@
 use aes_gcm::{
-    aead::{Aead, KeyInit},
+    aead::{Aead, KeyInit, Payload},
     Aes256Gcm, Nonce,
 };
+use hkdf::Hkdf;
 use hmac::Hmac;
 use pbkdf2::pbkdf2;
 use rand::RngCore;
 use sha2::{Digest, Sha256};
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use subtle::ConstantTimeEq;
 
 /// OWASP recommendation for PBKDF2-HMAC-SHA256. Keep in sync with `src/services/rustBridge.ts`.
@@ -21,7 +22,13 @@ pub const MIN_PASSPHRASE_LEN: usize = 8;
 pub const MAX_SESSION_BYTES: usize = 32 * 1024 * 1024;
 /// Chunk size for path-based streaming vault encryption (no IPC base64).
 pub const STREAM_CHUNK_SIZE: usize = 1024 * 1024;
-const STREAM_MAGIC: &[u8; 8] = b"CBSTRM01";
+const STREAM_MAGIC_V1: &[u8; 8] = b"CBSTRM01";
+const STREAM_MAGIC_V2: &[u8; 8] = b"CBSTRM02";
+const STREAM_V2_HEADER_LEN: usize = 8 + SALT_LEN + 4;
+/// Upper bound on the chunk size a CBSTRM02 header may declare (bounds decrypt memory).
+const STREAM_V2_MAX_CHUNK_SIZE: u64 = 16 * 1024 * 1024;
+const STREAM_V2_KEY_INFO: &[u8] = b"CBSTRM02-file-key";
+const GCM_TAG_LEN: u64 = 16;
 const SESSION_KEY_DOMAIN: &[u8] = b"aethercloud-file-session";
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -233,70 +240,85 @@ pub struct StreamEncryptResult {
     pub algorithm: String,
 }
 
-/// Encrypt a file on disk in 1 MiB AES-GCM chunks. No size cap (not IPC-bound).
+/// Encrypt a file on disk in 1 MiB AES-GCM chunks (CBSTRM02). No size cap (not IPC-bound).
+///
+/// CBSTRM02 layout (all integers big-endian):
+///
+/// ```text
+/// header (28 bytes) = "CBSTRM02" | salt[16] | chunk_size u32
+/// chunk i           = AES-256-GCM ciphertext+tag of up to chunk_size plaintext bytes
+/// ```
+///
+/// Every chunk except the last carries exactly `chunk_size` plaintext bytes; the last carries
+/// 0..=chunk_size (an empty file is one empty final chunk). There is no chunk count or length
+/// field: the file length determines the chunk layout.
+///
+/// Per-file key = HKDF-SHA256(ikm = session key, salt = header salt, info = "CBSTRM02-file-key" || header).
+/// Chunk nonce  = 7 zero bytes | chunk index u32 | final flag u8 (1 for the last chunk, else 0).
+/// Chunk AAD    = header | chunk index u32 | final flag u8.
+///
+/// The header is bound through the key and the AAD, the index through nonce and AAD, and the
+/// final flag through nonce and AAD. Truncation, extension, reordering, duplication, swapped
+/// chunks and header edits therefore all fail authentication.
+///
+/// Output goes to a temp file next to `dst` and is renamed over `dst` only after the whole
+/// file was written and synced; any failure removes the temp file.
 pub fn encrypt_file_stream(
     src: &Path,
     dst: &Path,
     key: &[u8; KEY_LEN],
 ) -> Result<StreamEncryptResult, CryptoError> {
-    let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| CryptoError::InvalidKey)?;
-    let mut rng = rand::thread_rng();
     let mut salt = [0u8; SALT_LEN];
-    rng.fill_bytes(&mut salt);
+    rand::thread_rng().fill_bytes(&mut salt);
+    encrypt_file_stream_with(src, dst, key, &salt, STREAM_CHUNK_SIZE)
+}
 
-    let mut input = File::open(src).map_err(|e| CryptoError::Io(e.to_string()))?;
-    let mut output = File::create(dst).map_err(|e| CryptoError::Io(e.to_string()))?;
-    output
-        .write_all(STREAM_MAGIC)
-        .map_err(|e| CryptoError::Io(e.to_string()))?;
-    output
-        .write_all(&salt)
-        .map_err(|e| CryptoError::Io(e.to_string()))?;
-    // Placeholder for chunk_count (filled at end).
-    let count_pos = STREAM_MAGIC.len() + SALT_LEN;
-    output
-        .write_all(&0u32.to_le_bytes())
-        .map_err(|e| CryptoError::Io(e.to_string()))?;
+fn encrypt_file_stream_with(
+    src: &Path,
+    dst: &Path,
+    key: &[u8; KEY_LEN],
+    salt: &[u8; SALT_LEN],
+    chunk_size: usize,
+) -> Result<StreamEncryptResult, CryptoError> {
+    let header = stream_v2_header(salt, chunk_size as u32);
+    let cipher = stream_v2_cipher(key, salt, &header)?;
 
+    let mut input = File::open(src).map_err(io_err)?;
+    let mut out = AtomicOutput::create(dst)?;
+
+    out.write_all(&header)?;
     let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; STREAM_CHUNK_SIZE];
+    let mut cur = vec![0u8; chunk_size];
+    let mut next = vec![0u8; chunk_size];
+    let mut cur_len = read_full(&mut input, &mut cur)?;
     let mut chunk_count: u32 = 0;
     let mut total: u64 = 0;
     loop {
-        let n = input.read(&mut buf).map_err(|e| CryptoError::Io(e.to_string()))?;
-        if n == 0 {
+        let next_len = read_full(&mut input, &mut next)?;
+        let is_final = next_len == 0;
+        let chunk = &cur[..cur_len];
+        hasher.update(chunk);
+        total += cur_len as u64;
+        let ct = cipher
+            .encrypt(
+                Nonce::from_slice(&stream_v2_nonce(chunk_count, is_final)),
+                Payload {
+                    msg: chunk,
+                    aad: &stream_v2_aad(&header, chunk_count, is_final),
+                },
+            )
+            .map_err(|_| CryptoError::EncryptionFailure)?;
+        out.write_all(&ct)?;
+        chunk_count = chunk_count
+            .checked_add(1)
+            .ok_or(CryptoError::EncryptionFailure)?;
+        if is_final {
             break;
         }
-        let chunk = &buf[..n];
-        hasher.update(chunk);
-        total += n as u64;
-        let mut nonce_bytes = [0u8; NONCE_LEN];
-        rng.fill_bytes(&mut nonce_bytes);
-        let nonce = Nonce::from_slice(&nonce_bytes);
-        let ct = cipher
-            .encrypt(nonce, chunk)
-            .map_err(|_| CryptoError::EncryptionFailure)?;
-        output
-            .write_all(&nonce_bytes)
-            .map_err(|e| CryptoError::Io(e.to_string()))?;
-        output
-            .write_all(&(ct.len() as u32).to_le_bytes())
-            .map_err(|e| CryptoError::Io(e.to_string()))?;
-        output
-            .write_all(&ct)
-            .map_err(|e| CryptoError::Io(e.to_string()))?;
-        chunk_count += 1;
+        std::mem::swap(&mut cur, &mut next);
+        cur_len = next_len;
     }
-
-    // Rewrite chunk count at fixed offset.
-    use std::io::{Seek, SeekFrom};
-    output
-        .seek(SeekFrom::Start(count_pos as u64))
-        .map_err(|e| CryptoError::Io(e.to_string()))?;
-    output
-        .write_all(&chunk_count.to_le_bytes())
-        .map_err(|e| CryptoError::Io(e.to_string()))?;
-    output.flush().map_err(|e| CryptoError::Io(e.to_string()))?;
+    out.commit()?;
 
     Ok(StreamEncryptResult {
         output_path: dst.to_string_lossy().into_owned(),
@@ -309,21 +331,97 @@ pub fn encrypt_file_stream(
     })
 }
 
-/// Decrypt a CBSTRM01 file written by `encrypt_file_stream`.
+/// Decrypt a CBSTRM02 file, or a legacy CBSTRM01 file, written by `encrypt_file_stream`.
+///
+/// Plaintext is written to a temp file next to `dst` and renamed into place only after every
+/// chunk authenticated; on any error nothing is left on disk and an existing `dst` is untouched.
 pub fn decrypt_file_stream(
     src: &Path,
     dst: &Path,
     key: &[u8; KEY_LEN],
 ) -> Result<(u64, String), CryptoError> {
-    let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| CryptoError::InvalidKey)?;
-    let mut input = File::open(src).map_err(|e| CryptoError::Io(e.to_string()))?;
+    let mut input = File::open(src).map_err(io_err)?;
     let mut magic = [0u8; 8];
     input
         .read_exact(&mut magic)
         .map_err(|_| CryptoError::InvalidStream)?;
-    if &magic != STREAM_MAGIC {
+    let mut out = AtomicOutput::create(dst)?;
+    let result = if &magic == STREAM_MAGIC_V2 {
+        decrypt_stream_v2(&mut input, &mut out, key)
+    } else if &magic == STREAM_MAGIC_V1 {
+        decrypt_stream_v1(&mut input, &mut out, key)
+    } else {
+        Err(CryptoError::InvalidStream)
+    }?;
+    out.commit()?;
+    Ok(result)
+}
+
+fn decrypt_stream_v2(
+    input: &mut File,
+    out: &mut AtomicOutput,
+    key: &[u8; KEY_LEN],
+) -> Result<(u64, String), CryptoError> {
+    let file_len = input.metadata().map_err(io_err)?.len();
+    let mut rest = [0u8; STREAM_V2_HEADER_LEN - 8];
+    input
+        .read_exact(&mut rest)
+        .map_err(|_| CryptoError::InvalidStream)?;
+    let mut header = [0u8; STREAM_V2_HEADER_LEN];
+    header[..8].copy_from_slice(STREAM_MAGIC_V2);
+    header[8..].copy_from_slice(&rest);
+    let salt: [u8; SALT_LEN] = header[8..8 + SALT_LEN].try_into().unwrap();
+    let chunk_size = u32::from_be_bytes(header[8 + SALT_LEN..].try_into().unwrap()) as u64;
+    if chunk_size == 0 || chunk_size > STREAM_V2_MAX_CHUNK_SIZE {
         return Err(CryptoError::InvalidStream);
     }
+    let ct_max = chunk_size + GCM_TAG_LEN;
+    let body = file_len
+        .checked_sub(STREAM_V2_HEADER_LEN as u64)
+        .ok_or(CryptoError::InvalidStream)?;
+    if body < GCM_TAG_LEN {
+        return Err(CryptoError::InvalidStream);
+    }
+    let chunk_count = body.div_ceil(ct_max);
+    let last_len = body - (chunk_count - 1) * ct_max;
+    if chunk_count > u32::MAX as u64 || last_len < GCM_TAG_LEN {
+        return Err(CryptoError::InvalidStream);
+    }
+
+    let cipher = stream_v2_cipher(key, &salt, &header)?;
+    let mut hasher = Sha256::new();
+    let mut total: u64 = 0;
+    let mut ct = vec![0u8; ct_max as usize];
+    for index in 0..chunk_count as u32 {
+        let is_final = u64::from(index) + 1 == chunk_count;
+        let len = if is_final { last_len } else { ct_max } as usize;
+        input
+            .read_exact(&mut ct[..len])
+            .map_err(|_| CryptoError::InvalidStream)?;
+        let plain = cipher
+            .decrypt(
+                Nonce::from_slice(&stream_v2_nonce(index, is_final)),
+                Payload {
+                    msg: &ct[..len],
+                    aad: &stream_v2_aad(&header, index, is_final),
+                },
+            )
+            .map_err(|_| CryptoError::DecryptionFailure)?;
+        hasher.update(&plain);
+        out.write_all(&plain)?;
+        total += plain.len() as u64;
+    }
+    Ok((total, hex::encode(hasher.finalize())))
+}
+
+/// Legacy CBSTRM01 reader: `magic | salt | chunk_count u32 LE | (nonce | ct_len u32 LE | ct)*`.
+/// Chunks are authenticated individually only; kept so existing `.cbenc` files stay readable.
+fn decrypt_stream_v1(
+    input: &mut File,
+    out: &mut AtomicOutput,
+    key: &[u8; KEY_LEN],
+) -> Result<(u64, String), CryptoError> {
+    let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| CryptoError::InvalidKey)?;
     let mut salt = [0u8; SALT_LEN];
     input
         .read_exact(&mut salt)
@@ -334,7 +432,6 @@ pub fn decrypt_file_stream(
         .map_err(|_| CryptoError::InvalidStream)?;
     let chunk_count = u32::from_le_bytes(count_buf);
 
-    let mut output = File::create(dst).map_err(|e| CryptoError::Io(e.to_string()))?;
     let mut hasher = Sha256::new();
     let mut total: u64 = 0;
     for _ in 0..chunk_count {
@@ -354,18 +451,128 @@ pub fn decrypt_file_stream(
         input
             .read_exact(&mut ct)
             .map_err(|_| CryptoError::InvalidStream)?;
-        let nonce = Nonce::from_slice(&nonce_bytes);
         let plain = cipher
-            .decrypt(nonce, ct.as_ref())
+            .decrypt(Nonce::from_slice(&nonce_bytes), ct.as_ref())
             .map_err(|_| CryptoError::DecryptionFailure)?;
         hasher.update(&plain);
-        output
-            .write_all(&plain)
-            .map_err(|e| CryptoError::Io(e.to_string()))?;
+        out.write_all(&plain)?;
         total += plain.len() as u64;
     }
-    output.flush().map_err(|e| CryptoError::Io(e.to_string()))?;
     Ok((total, hex::encode(hasher.finalize())))
+}
+
+fn io_err(e: std::io::Error) -> CryptoError {
+    CryptoError::Io(e.to_string())
+}
+
+fn stream_v2_header(salt: &[u8; SALT_LEN], chunk_size: u32) -> [u8; STREAM_V2_HEADER_LEN] {
+    let mut header = [0u8; STREAM_V2_HEADER_LEN];
+    header[..8].copy_from_slice(STREAM_MAGIC_V2);
+    header[8..8 + SALT_LEN].copy_from_slice(salt);
+    header[8 + SALT_LEN..].copy_from_slice(&chunk_size.to_be_bytes());
+    header
+}
+
+fn stream_v2_cipher(
+    key: &[u8; KEY_LEN],
+    salt: &[u8; SALT_LEN],
+    header: &[u8; STREAM_V2_HEADER_LEN],
+) -> Result<Aes256Gcm, CryptoError> {
+    let mut info = Vec::with_capacity(STREAM_V2_KEY_INFO.len() + header.len());
+    info.extend_from_slice(STREAM_V2_KEY_INFO);
+    info.extend_from_slice(header);
+    let mut file_key = zeroize::Zeroizing::new([0u8; KEY_LEN]);
+    Hkdf::<Sha256>::new(Some(salt), key)
+        .expand(&info, file_key.as_mut())
+        .map_err(|_| CryptoError::InvalidKey)?;
+    Aes256Gcm::new_from_slice(file_key.as_ref()).map_err(|_| CryptoError::InvalidKey)
+}
+
+fn stream_v2_nonce(index: u32, is_final: bool) -> [u8; NONCE_LEN] {
+    let mut nonce = [0u8; NONCE_LEN];
+    nonce[7..11].copy_from_slice(&index.to_be_bytes());
+    nonce[11] = is_final as u8;
+    nonce
+}
+
+fn stream_v2_aad(header: &[u8; STREAM_V2_HEADER_LEN], index: u32, is_final: bool) -> [u8; STREAM_V2_HEADER_LEN + 5] {
+    let mut aad = [0u8; STREAM_V2_HEADER_LEN + 5];
+    aad[..STREAM_V2_HEADER_LEN].copy_from_slice(header);
+    aad[STREAM_V2_HEADER_LEN..STREAM_V2_HEADER_LEN + 4].copy_from_slice(&index.to_be_bytes());
+    aad[STREAM_V2_HEADER_LEN + 4] = is_final as u8;
+    aad
+}
+
+/// Fill `buf` from `r`, stopping early only at end of file. Returns the bytes read.
+fn read_full(r: &mut impl Read, buf: &mut [u8]) -> Result<usize, CryptoError> {
+    let mut filled = 0;
+    while filled < buf.len() {
+        match r.read(&mut buf[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(io_err(e)),
+        }
+    }
+    Ok(filled)
+}
+
+/// Temp file in the destination directory that replaces `dst` only on `commit`.
+/// Dropping it without committing deletes the temp file.
+struct AtomicOutput {
+    tmp: PathBuf,
+    dst: PathBuf,
+    file: Option<File>,
+}
+
+impl AtomicOutput {
+    fn create(dst: &Path) -> Result<Self, CryptoError> {
+        let name = dst
+            .file_name()
+            .ok_or_else(|| CryptoError::Io("Output path has no file name".into()))?
+            .to_string_lossy()
+            .into_owned();
+        let tmp = dst.with_file_name(format!(".{name}.{}.cbtmp", uuid::Uuid::new_v4().simple()));
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+            .map_err(io_err)?;
+        Ok(Self {
+            tmp,
+            dst: dst.to_path_buf(),
+            file: Some(file),
+        })
+    }
+
+    fn write_all(&mut self, bytes: &[u8]) -> Result<(), CryptoError> {
+        self.file
+            .as_mut()
+            .expect("output open")
+            .write_all(bytes)
+            .map_err(io_err)
+    }
+
+    fn commit(&mut self) -> Result<(), CryptoError> {
+        let file = self.file.take().expect("output open");
+        file.sync_all().map_err(io_err)?;
+        drop(file);
+        std::fs::rename(&self.tmp, &self.dst).map_err(io_err)?;
+        #[cfg(unix)]
+        if let Some(dir) = self.dst.parent().filter(|p| !p.as_os_str().is_empty()) {
+            if let Ok(d) = File::open(dir) {
+                let _ = d.sync_all();
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Drop for AtomicOutput {
+    fn drop(&mut self) {
+        self.file.take();
+        let _ = std::fs::remove_file(&self.tmp);
+    }
 }
 
 /// Compute SHA-256 checksum of raw bytes
@@ -458,6 +665,7 @@ mod tests {
         let key = [7u8; KEY_LEN];
         let meta = encrypt_file_stream(&src, &enc_path, &key).unwrap();
         assert_eq!(meta.chunk_count, 2);
+        assert_eq!(&std::fs::read(&enc_path).unwrap()[..8], STREAM_MAGIC_V2);
         let (size, hash) = decrypt_file_stream(&enc_path, &out, &key).unwrap();
         assert_eq!(size, data.len() as u64);
         assert_eq!(hash, meta.sha256_checksum);
@@ -700,5 +908,385 @@ mod tests {
             },
         });
         println!("{}", serde_json::to_string_pretty(&doc).unwrap());
+    }
+
+    #[test]
+    fn emit_stream_format_fixture_json() {
+        // Regenerates tests/fixtures/stream-format.json (also read by scripts/cross-crypto-roundtrip.mts).
+        // Run: cargo test crypto::tests::emit_stream_format_fixture_json -- --nocapture
+        let fx = StreamFixture::new();
+        let dir = TempDir::new();
+        let v2_plain = fx.plain.clone();
+        let src = dir.path("plain.bin");
+        std::fs::write(&src, &v2_plain).unwrap();
+        let enc = dir.path("v2.cbenc");
+        encrypt_file_stream_with(&src, &enc, &fx.key, &fx.salt, STREAM_FIXTURE_CHUNK).unwrap();
+        let doc = serde_json::json!({
+            "keyHex": hex::encode(fx.key),
+            "plaintextHex": hex::encode(&v2_plain),
+            "v2": {
+                "saltHex": hex::encode(fx.salt),
+                "chunkSize": STREAM_FIXTURE_CHUNK,
+                "fileHex": hex::encode(std::fs::read(&enc).unwrap()),
+            },
+            "v1": {
+                "fileHex": hex::encode(encrypt_stream_v1_for_test(&v2_plain, &fx.key, &fx.salt, STREAM_FIXTURE_CHUNK)),
+            },
+        });
+        println!("{}", serde_json::to_string_pretty(&doc).unwrap());
+    }
+
+    const STREAM_FIXTURE_CHUNK: usize = 16;
+
+    struct StreamFixture {
+        key: [u8; KEY_LEN],
+        salt: [u8; SALT_LEN],
+        plain: Vec<u8>,
+    }
+
+    impl StreamFixture {
+        fn new() -> Self {
+            Self {
+                key: std::array::from_fn(|i| i as u8),
+                salt: std::array::from_fn(|i| 0x40 + i as u8),
+                plain: (0..40u8).collect(),
+            }
+        }
+    }
+
+    /// Scratch directory that is removed on drop.
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("cb-stream-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+        fn path(&self, name: &str) -> PathBuf {
+            self.0.join(name)
+        }
+        fn entries(&self) -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(&self.0)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            names
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// The CBSTRM01 writer as it shipped, with fixed nonces so output is reproducible.
+    fn encrypt_stream_v1_for_test(
+        plain: &[u8],
+        key: &[u8; KEY_LEN],
+        salt: &[u8; SALT_LEN],
+        chunk: usize,
+    ) -> Vec<u8> {
+        let cipher = Aes256Gcm::new_from_slice(key).unwrap();
+        let chunks: Vec<&[u8]> = plain.chunks(chunk).collect();
+        let mut out = Vec::new();
+        out.extend_from_slice(STREAM_MAGIC_V1);
+        out.extend_from_slice(salt);
+        out.extend_from_slice(&(chunks.len() as u32).to_le_bytes());
+        for (i, c) in chunks.iter().enumerate() {
+            let nonce = [0xb0 + i as u8; NONCE_LEN];
+            let ct = cipher.encrypt(Nonce::from_slice(&nonce), *c).unwrap();
+            out.extend_from_slice(&nonce);
+            out.extend_from_slice(&(ct.len() as u32).to_le_bytes());
+            out.extend_from_slice(&ct);
+        }
+        out
+    }
+
+    fn load_stream_fixture() -> serde_json::Value {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/fixtures/stream-format.json");
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("missing stream fixture at {}: {e}", path.display()));
+        serde_json::from_str(&text).expect("invalid stream fixture JSON")
+    }
+
+    fn fixture_bytes(doc: &serde_json::Value, path: &[&str]) -> Vec<u8> {
+        let mut v = doc;
+        for k in path {
+            v = &v[*k];
+        }
+        hex::decode(v.as_str().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn stream_v2_matches_committed_fixture() {
+        let fx = StreamFixture::new();
+        let doc = load_stream_fixture();
+        assert_eq!(fixture_bytes(&doc, &["keyHex"]), fx.key);
+        assert_eq!(fixture_bytes(&doc, &["plaintextHex"]), fx.plain);
+        let committed = fixture_bytes(&doc, &["v2", "fileHex"]);
+        assert_eq!(&committed[..8], STREAM_MAGIC_V2);
+
+        let dir = TempDir::new();
+        let src = dir.path("plain.bin");
+        std::fs::write(&src, &fx.plain).unwrap();
+        let enc = dir.path("v2.cbenc");
+        encrypt_file_stream_with(&src, &enc, &fx.key, &fx.salt, STREAM_FIXTURE_CHUNK).unwrap();
+        assert_eq!(std::fs::read(&enc).unwrap(), committed, "CBSTRM02 byte layout changed");
+
+        let committed_path = dir.path("committed.cbenc");
+        std::fs::write(&committed_path, &committed).unwrap();
+        let out = dir.path("out.bin");
+        let (size, _) = decrypt_file_stream(&committed_path, &out, &fx.key).unwrap();
+        assert_eq!(size, fx.plain.len() as u64);
+        assert_eq!(std::fs::read(&out).unwrap(), fx.plain);
+    }
+
+    #[test]
+    fn stream_v1_files_still_decrypt() {
+        let fx = StreamFixture::new();
+        let doc = load_stream_fixture();
+        let committed = fixture_bytes(&doc, &["v1", "fileHex"]);
+        assert_eq!(&committed[..8], STREAM_MAGIC_V1);
+        assert_eq!(
+            committed,
+            encrypt_stream_v1_for_test(&fx.plain, &fx.key, &fx.salt, STREAM_FIXTURE_CHUNK)
+        );
+
+        let dir = TempDir::new();
+        let enc = dir.path("legacy.cbenc");
+        std::fs::write(&enc, &committed).unwrap();
+        let out = dir.path("out.bin");
+        let (size, hash) = decrypt_file_stream(&enc, &out, &fx.key).unwrap();
+        assert_eq!(size, fx.plain.len() as u64);
+        assert_eq!(hash, hex::encode(Sha256::digest(&fx.plain)));
+        assert_eq!(std::fs::read(&out).unwrap(), fx.plain);
+
+        let bad_key = [9u8; KEY_LEN];
+        assert!(decrypt_file_stream(&enc, &dir.path("bad.bin"), &bad_key).is_err());
+        assert!(!dir.path("bad.bin").exists());
+    }
+
+    #[test]
+    fn stream_v2_round_trips_edge_sizes() {
+        let key = [3u8; KEY_LEN];
+        let chunk = 64usize;
+        for len in [0usize, 1, 63, 64, 65, 128, 129, 200] {
+            let dir = TempDir::new();
+            let src = dir.path("p.bin");
+            let mut data = vec![0u8; len];
+            rand::thread_rng().fill_bytes(&mut data);
+            std::fs::write(&src, &data).unwrap();
+            let enc = dir.path("p.cbenc");
+            let meta = encrypt_file_stream_with(&src, &enc, &key, &[1u8; SALT_LEN], chunk).unwrap();
+            assert_eq!(meta.chunk_count as usize, len.div_ceil(chunk).max(1), "len {len}");
+            assert_eq!(meta.size_bytes, len as u64);
+            let out = dir.path("p.out");
+            let (size, hash) = decrypt_file_stream(&enc, &out, &key).unwrap();
+            assert_eq!(size, len as u64, "len {len}");
+            assert_eq!(hash, meta.sha256_checksum);
+            assert_eq!(std::fs::read(&out).unwrap(), data, "len {len}");
+            assert_eq!(dir.entries(), ["p.bin", "p.cbenc", "p.out"], "no temp files left");
+        }
+    }
+
+    const TAMPER_CHUNK: usize = 64;
+    const TAMPER_CT: usize = TAMPER_CHUNK + 16;
+    const HDR: usize = STREAM_V2_HEADER_LEN;
+
+    /// Encrypts 4 full chunks plus a 10-byte tail (5 chunks) and returns (dir, key, ciphertext bytes).
+    fn tamper_setup() -> (TempDir, [u8; KEY_LEN], Vec<u8>) {
+        let dir = TempDir::new();
+        let key = [5u8; KEY_LEN];
+        let mut data = vec![0u8; TAMPER_CHUNK * 4 + 10];
+        rand::thread_rng().fill_bytes(&mut data);
+        let src = dir.path("p.bin");
+        std::fs::write(&src, &data).unwrap();
+        let enc = dir.path("p.cbenc");
+        let meta = encrypt_file_stream_with(&src, &enc, &key, &[2u8; SALT_LEN], TAMPER_CHUNK).unwrap();
+        assert_eq!(meta.chunk_count, 5);
+        let bytes = std::fs::read(&enc).unwrap();
+        assert_eq!(bytes.len(), HDR + 4 * TAMPER_CT + 10 + 16);
+        (dir, key, bytes)
+    }
+
+    fn chunk_range(i: usize) -> std::ops::Range<usize> {
+        let start = HDR + i * TAMPER_CT;
+        start..(start + TAMPER_CT).min(HDR + 4 * TAMPER_CT + 26)
+    }
+
+    /// Decrypting `tampered` must fail, leave nothing at the destination and no temp files.
+    fn assert_rejected(dir: &TempDir, key: &[u8; KEY_LEN], tampered: &[u8], label: &str) {
+        let enc = dir.path("t.cbenc");
+        std::fs::write(&enc, tampered).unwrap();
+        let out = dir.path("t.out");
+        let err = decrypt_file_stream(&enc, &out, key);
+        assert!(err.is_err(), "{label}: tampered stream was accepted");
+        assert!(!out.exists(), "{label}: plaintext left at destination");
+        assert!(
+            dir.entries().iter().all(|n| !n.ends_with(".cbtmp")),
+            "{label}: temp file left behind: {:?}",
+            dir.entries()
+        );
+    }
+
+    #[test]
+    fn stream_v2_rejects_truncation() {
+        let (dir, key, good) = tamper_setup();
+        assert_rejected(&dir, &key, &good[..chunk_range(4).start], "last chunk dropped");
+        assert_rejected(&dir, &key, &good[..chunk_range(2).start], "tail chunks dropped");
+        assert_rejected(&dir, &key, &good[..chunk_range(1).start], "all but first chunk dropped");
+        assert_rejected(&dir, &key, &good[..good.len() - 1], "final tag cut short");
+        assert_rejected(&dir, &key, &good[..chunk_range(2).start + 30], "cut mid chunk");
+        assert_rejected(&dir, &key, &good[..HDR], "header only");
+        assert_rejected(&dir, &key, &good[..HDR - 1], "header cut short");
+        assert_rejected(&dir, &key, &good[..4], "magic cut short");
+        assert_rejected(&dir, &key, &[], "empty file");
+    }
+
+    #[test]
+    fn stream_v2_rejects_extension() {
+        let (dir, key, good) = tamper_setup();
+        let mut v = good.clone();
+        v.push(0);
+        assert_rejected(&dir, &key, &v, "trailing byte");
+        let mut v = good.clone();
+        v.extend_from_slice(&good[chunk_range(1)]);
+        assert_rejected(&dir, &key, &v, "chunk appended");
+        let mut v = good.clone();
+        v.extend_from_slice(&good[chunk_range(4)]);
+        assert_rejected(&dir, &key, &v, "final chunk repeated");
+    }
+
+    #[test]
+    fn stream_v2_rejects_reorder_duplicate_and_swap() {
+        let (dir, key, good) = tamper_setup();
+        let splice = |a: usize, b: usize| {
+            let mut v = good.clone();
+            v[chunk_range(a)].copy_from_slice(&good[chunk_range(b)]);
+            v
+        };
+        assert_rejected(&dir, &key, &splice(1, 2), "chunk 1 replaced by chunk 2");
+        assert_rejected(&dir, &key, &splice(2, 1), "chunk 2 replaced by chunk 1 (duplicate)");
+        let mut swapped = splice(1, 2);
+        swapped[chunk_range(2)].copy_from_slice(&good[chunk_range(1)]);
+        assert_rejected(&dir, &key, &swapped, "chunks 1 and 2 swapped");
+
+        let mut moved = good[..chunk_range(1).start].to_vec();
+        moved.extend_from_slice(&good[chunk_range(2)]);
+        moved.extend_from_slice(&good[chunk_range(1)]);
+        moved.extend_from_slice(&good[chunk_range(3)]);
+        moved.extend_from_slice(&good[chunk_range(4)]);
+        assert_rejected(&dir, &key, &moved, "chunks reordered");
+
+        let mut dup = good[..chunk_range(2).start].to_vec();
+        dup.extend_from_slice(&good[chunk_range(1)]);
+        dup.extend_from_slice(&good[chunk_range(2)]);
+        dup.extend_from_slice(&good[chunk_range(3)]);
+        dup.extend_from_slice(&good[chunk_range(4)]);
+        assert_rejected(&dir, &key, &dup, "chunk inserted twice");
+    }
+
+    #[test]
+    fn stream_v2_rejects_bit_flips() {
+        let (dir, key, good) = tamper_setup();
+        for (label, pos) in [
+            ("magic", 3usize),
+            ("salt", 8),
+            ("chunk size", HDR - 1),
+            ("first chunk ciphertext", chunk_range(0).start),
+            ("middle chunk ciphertext", chunk_range(2).start + 20),
+            ("middle chunk tag", chunk_range(2).end - 1),
+            ("final chunk ciphertext", chunk_range(4).start),
+            ("final chunk tag", good.len() - 1),
+        ] {
+            let mut v = good.clone();
+            v[pos] ^= 0x01;
+            assert_rejected(&dir, &key, &v, label);
+        }
+    }
+
+    #[test]
+    fn stream_v2_rejects_hostile_chunk_size() {
+        let (dir, key, good) = tamper_setup();
+        for size in [0u32, u32::MAX, (STREAM_V2_MAX_CHUNK_SIZE + 1) as u32] {
+            let mut v = good.clone();
+            v[HDR - 4..HDR].copy_from_slice(&size.to_be_bytes());
+            assert_rejected(&dir, &key, &v, &format!("chunk size {size}"));
+        }
+    }
+
+    #[test]
+    fn stream_v2_rejects_wrong_key() {
+        let (dir, _key, good) = tamper_setup();
+        assert_rejected(&dir, &[6u8; KEY_LEN], &good, "wrong key");
+    }
+
+    #[test]
+    fn failed_decrypt_keeps_existing_destination() {
+        let (dir, key, mut bad) = tamper_setup();
+        let last = bad.len() - 1;
+        bad[last] ^= 1;
+        let enc = dir.path("t.cbenc");
+        std::fs::write(&enc, &bad).unwrap();
+        let out = dir.path("existing.txt");
+        std::fs::write(&out, b"keep me").unwrap();
+        assert!(decrypt_file_stream(&enc, &out, &key).is_err());
+        assert_eq!(std::fs::read(&out).unwrap(), b"keep me");
+        assert!(dir.entries().iter().all(|n| !n.ends_with(".cbtmp")));
+    }
+
+    #[test]
+    fn failed_v1_decrypt_leaves_no_partial_plaintext() {
+        let fx = StreamFixture::new();
+        let mut v1 = encrypt_stream_v1_for_test(&fx.plain, &fx.key, &fx.salt, STREAM_FIXTURE_CHUNK);
+        let last = v1.len() - 1;
+        v1[last] ^= 1;
+        let dir = TempDir::new();
+        let enc = dir.path("legacy.cbenc");
+        std::fs::write(&enc, &v1).unwrap();
+        let out = dir.path("out.bin");
+        assert!(decrypt_file_stream(&enc, &out, &fx.key).is_err());
+        assert_eq!(dir.entries(), ["legacy.cbenc"]);
+    }
+
+    #[test]
+    fn successful_stream_ops_replace_destination_atomically_without_temp_files() {
+        let dir = TempDir::new();
+        let key = [8u8; KEY_LEN];
+        let src = dir.path("a.txt");
+        std::fs::write(&src, b"fresh").unwrap();
+        let enc = dir.path("a.cbenc");
+        std::fs::write(&enc, b"stale ciphertext").unwrap();
+        encrypt_file_stream(&src, &enc, &key).unwrap();
+        assert_eq!(&std::fs::read(&enc).unwrap()[..8], STREAM_MAGIC_V2);
+        let out = dir.path("a.out");
+        std::fs::write(&out, b"stale plaintext").unwrap();
+        decrypt_file_stream(&enc, &out, &key).unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), b"fresh");
+        assert_eq!(dir.entries(), ["a.cbenc", "a.out", "a.txt"]);
+    }
+
+    #[test]
+    fn failed_encrypt_leaves_no_output() {
+        let dir = TempDir::new();
+        let key = [8u8; KEY_LEN];
+        let enc = dir.path("x.cbenc");
+        assert!(encrypt_file_stream(&dir.path("missing.bin"), &enc, &key).is_err());
+        assert!(dir.entries().is_empty());
+
+        // Reading a directory fails after the temp output was created.
+        #[cfg(unix)]
+        {
+            let sub = dir.path("subdir");
+            std::fs::create_dir(&sub).unwrap();
+            std::fs::write(&enc, b"existing").unwrap();
+            assert!(encrypt_file_stream(&sub, &enc, &key).is_err());
+            assert_eq!(std::fs::read(&enc).unwrap(), b"existing");
+            assert_eq!(dir.entries(), ["subdir", "x.cbenc"]);
+        }
     }
 }

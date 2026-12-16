@@ -53,7 +53,7 @@ export interface EncryptionInfo {
   salt?: string;
   /** MIME type of the plaintext before encryption (restored on decrypt). */
   originalMimeType?: string;
-  /** Desktop streaming cipher path (CBSTRM01). Present when algorithm is AES-256-GCM-STREAM. */
+  /** Desktop streaming cipher path (CBSTRM02; legacy CBSTRM01 files still decrypt). Present when algorithm is AES-256-GCM-STREAM. */
   streamCipherPath?: string;
   /** Original plaintext path before streaming encrypt (for restore on decrypt). */
   streamPlainPath?: string;

@@ -20,6 +20,7 @@ const SESSION_KEY_DOMAIN = 'aethercloud-file-session';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const fixturePath = join(__dirname, '..', 'tests', 'fixtures', 'crypto-interop.json');
+const streamFixturePath = join(__dirname, '..', 'tests', 'fixtures', 'stream-format.json');
 
 interface EncryptedAsset {
   ciphertext: string;
@@ -40,6 +41,13 @@ interface Fixture {
   sessionEncrypt: EncryptedAsset;
   sessionKeyFingerprint: string;
   verifier: { iterations: number; salt: string; hash: string };
+}
+
+interface StreamFixture {
+  keyHex: string;
+  plaintextHex: string;
+  v1: { fileHex: string };
+  v2: { saltHex: string; chunkSize: number; fileHex: string };
 }
 
 const toHex = (bytes: Uint8Array): string =>
@@ -115,6 +123,71 @@ async function aesDecrypt(
   return new Uint8Array(
     await crypto.subtle.decrypt({ name: 'AES-GCM', iv: asBuffer(nonce) }, key, asBuffer(ciphertext))
   );
+}
+
+const concat = (...parts: Uint8Array[]): Uint8Array => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let off = 0;
+  for (const p of parts) {
+    out.set(p, off);
+    off += p.length;
+  }
+  return out;
+};
+
+const u32be = (n: number): Uint8Array => {
+  const out = new Uint8Array(4);
+  new DataView(out.buffer).setUint32(0, n, false);
+  return out;
+};
+
+/**
+ * Decrypt a CBSTRM02 file (see `encrypt_file_stream` in src-tauri/src/crypto.rs):
+ * header = "CBSTRM02" | salt[16] | chunkSize u32 BE; file key = HKDF-SHA256(key, salt, "CBSTRM02-file-key" | header);
+ * chunk nonce = 7 zero bytes | index u32 BE | final u8; chunk AAD = header | index u32 BE | final u8.
+ */
+async function decryptStreamV2(file: Uint8Array, keyBytes: Uint8Array): Promise<Uint8Array> {
+  const HEADER_LEN = 28;
+  const header = file.subarray(0, HEADER_LEN);
+  if (new TextDecoder().decode(header.subarray(0, 8)) !== 'CBSTRM02') throw new Error('bad magic');
+  const salt = header.subarray(8, 24);
+  const chunkSize = new DataView(header.buffer, header.byteOffset + 24, 4).getUint32(0, false);
+  const ctMax = chunkSize + 16;
+  const body = file.length - HEADER_LEN;
+  if (chunkSize === 0 || body < 16) throw new Error('invalid stream');
+  const count = Math.ceil(body / ctMax);
+  const lastLen = body - (count - 1) * ctMax;
+  if (lastLen < 16) throw new Error('invalid stream');
+
+  const hkdfKey = await crypto.subtle.importKey('raw', asBuffer(keyBytes), 'HKDF', false, ['deriveBits']);
+  const fileKeyBits = await crypto.subtle.deriveBits(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: asBuffer(salt),
+      info: asBuffer(concat(new TextEncoder().encode('CBSTRM02-file-key'), header)),
+    },
+    hkdfKey,
+    256
+  );
+  const fileKey = await crypto.subtle.importKey('raw', fileKeyBits, { name: 'AES-GCM' }, false, ['decrypt']);
+
+  const parts: Uint8Array[] = [];
+  for (let i = 0; i < count; i++) {
+    const isFinal = i === count - 1;
+    const start = HEADER_LEN + i * ctMax;
+    const ct = file.subarray(start, start + (isFinal ? lastLen : ctMax));
+    const flag = new Uint8Array([isFinal ? 1 : 0]);
+    const nonce = concat(new Uint8Array(7), u32be(i), flag);
+    const aad = concat(header, u32be(i), flag);
+    const plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: asBuffer(nonce), additionalData: asBuffer(aad) },
+      fileKey,
+      asBuffer(ct)
+    );
+    parts.push(new Uint8Array(plain));
+  }
+  return concat(...parts);
 }
 
 function assertEq(label: string, actual: string, expected: string): void {
@@ -203,6 +276,32 @@ async function main(): Promise<void> {
   }
   if (!failed) throw new Error('wrong passphrase should fail decrypt');
   console.log('  ✓ Wrong passphrase fails decrypt');
+
+  // —— Streamed file format (CBSTRM02) ——
+  const stream = JSON.parse(readFileSync(streamFixturePath, 'utf8')) as StreamFixture;
+  const streamKey = fromHex(stream.keyHex);
+  const streamFile = fromHex(stream.v2.fileHex);
+  assertBytesEq('CBSTRM02 decrypt', await decryptStreamV2(streamFile, streamKey), fromHex(stream.plaintextHex));
+  console.log('  ✓ Web Crypto decrypts Rust CBSTRM02 stream fixture');
+
+  const rejects = async (label: string, bytes: Uint8Array, k: Uint8Array = streamKey): Promise<void> => {
+    try {
+      await decryptStreamV2(bytes, k);
+    } catch {
+      return;
+    }
+    throw new Error(`${label}: tampered CBSTRM02 stream was accepted`);
+  };
+  const ctMax = stream.v2.chunkSize + 16;
+  const chunk = (i: number): Uint8Array => streamFile.subarray(28 + i * ctMax, 28 + (i + 1) * ctMax);
+  await rejects('drop last chunk', streamFile.subarray(0, 28 + 2 * ctMax));
+  await rejects('swap chunks 0 and 1', concat(streamFile.subarray(0, 28), chunk(1), chunk(0), streamFile.subarray(28 + 2 * ctMax)));
+  await rejects('duplicate chunk 0', concat(streamFile.subarray(0, 28), chunk(0), chunk(0), streamFile.subarray(28 + 2 * ctMax)));
+  const flipped = streamFile.slice();
+  flipped[30] ^= 1;
+  await rejects('bit flip', flipped);
+  await rejects('wrong key', streamFile, new Uint8Array(32).fill(9));
+  console.log('  ✓ Web Crypto rejects truncated, reordered, duplicated, flipped and wrong-key CBSTRM02 streams');
 
   passKey.fill(0);
   sessionKey.fill(0);

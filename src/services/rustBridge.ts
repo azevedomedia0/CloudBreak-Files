@@ -297,7 +297,7 @@ class RustBridgeService {
     })) as RustStreamEncryptResult;
   }
 
-  /** Stream-decrypt a CBSTRM01 vault file to an allowed local path (desktop). */
+  /** Stream-decrypt a CBSTRM02 (or legacy CBSTRM01) vault file to an allowed local path (desktop). */
   public async decryptSessionFile(
     path: string,
     outputPath: string,

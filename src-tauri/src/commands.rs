@@ -203,7 +203,8 @@ pub async fn encrypt_session_file(
     .await
 }
 
-/// Stream-decrypt a CBSTRM01 vault file to an allowed local path.
+/// Stream-decrypt a CBSTRM02 (or legacy CBSTRM01) vault file to an allowed local path.
+/// Output is written atomically: a failed decrypt leaves no plaintext on disk.
 #[tauri::command]
 pub async fn decrypt_session_file(
     req: SessionDecryptFileRequest,
