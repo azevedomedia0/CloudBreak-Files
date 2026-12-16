@@ -42,6 +42,21 @@ export function useCloudAccounts({
     ]);
   };
 
+  /** Re-list one account from the provider and replace what the app shows for it. */
+  const refreshAccount = async (accountId: CloudProviderId) => {
+    try {
+      const synced = await cloudService.syncAccount(accountId);
+      if (!synced) return;
+      const creds = credentialStore.get(accountId);
+      if (!creds) return;
+      const account = buildCloudAccount(creds.provider, synced.info, creds.endpoint);
+      setAccounts(prev => [...prev.filter(a => a.id !== account.id), account]);
+      applyCloudLibrary(accountId, synced.library);
+    } catch (err) {
+      showToast(`Could not refresh the account: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
   const handleMountCloudAccount = (result: MountedCloudResult) => {
     const { account, folders: remoteFolders, files: remoteFiles, note } = result;
     setDisconnectedAccountIds(prev => {
@@ -148,6 +163,6 @@ export function useCloudAccounts({
 
   return {
     accounts, setAccounts, disconnectedAccountIds,
-    handleMountCloudAccount, handleSyncCloudLibrary, handleDisconnectAccount,
+    handleMountCloudAccount, handleSyncCloudLibrary, handleDisconnectAccount, refreshAccount,
   };
 }

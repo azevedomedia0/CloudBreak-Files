@@ -1,18 +1,24 @@
 import { CloudProviderId } from '../../types';
-import { syncDropbox, testDropbox } from './adapters/dropbox';
-import { syncGoogleDrive, testGoogleDrive } from './adapters/googleDrive';
+import { dropboxAdapter, syncDropbox, testDropbox } from './adapters/dropbox';
+import { googleDriveAdapter, syncGoogleDrive, testGoogleDrive } from './adapters/googleDrive';
 import { syncMega, testMega } from './adapters/mega';
-import { syncNextcloud, testNextcloud } from './adapters/nextcloud';
-import { syncOneDrive, testOneDrive } from './adapters/oneDrive';
+import { nextcloudAdapter, syncNextcloud, testNextcloud } from './adapters/nextcloud';
+import { oneDriveAdapter, syncOneDrive, testOneDrive } from './adapters/oneDrive';
 import { credentialStore } from './credentials';
 import { cloudOAuth } from './oauth';
-import { mapRemoteEntries, MappedCloudLibrary } from './mapRemote';
+import { fileItemFromEntry, mapRemoteEntries, MappedCloudLibrary } from './mapRemote';
+import { CloudProviderId as AccountId, FileItem, FolderItem, RemoteRef } from '../../types';
 import {
   accountIdForProvider,
   CloudProviderKind,
   defaultEndpoint,
+  CloudAdapter,
+  DownloadedFile,
   ProviderAccountInfo,
   ProviderCredentials,
+  RemoteEntry,
+  TransferContext,
+  UploadSource,
   ProviderSyncResult,
   isNeedsReconnect,
   NeedsReconnectError,
@@ -23,7 +29,10 @@ export { accountIdForProvider, defaultEndpoint } from './types';
 export { credentialStore } from './credentials';
 export { cloudOAuth, supportsOAuth } from './oauth';
 export type { OAuthProviderStatus } from './oauth';
-export { NeedsReconnectError, isNeedsReconnect } from './types';
+export { NeedsReconnectError, isNeedsReconnect, TransferCancelledError, blobSource } from './types';
+export type { UploadSource, TransferContext } from './types';
+export { transferStore } from './transfers';
+export type { TransferJob } from './transfers';
 
 async function testWith(creds: ProviderCredentials): Promise<ProviderAccountInfo> {
   switch (creds.provider) {
@@ -55,7 +64,104 @@ async function syncWith(creds: ProviderCredentials): Promise<ProviderSyncResult>
   }
 }
 
+function adapterFor(creds: ProviderCredentials): CloudAdapter {
+  switch (creds.provider) {
+    case 'Google Drive':
+      return googleDriveAdapter;
+    case 'Dropbox':
+      return dropboxAdapter;
+    case 'OneDrive':
+      return oneDriveAdapter;
+    case 'Nextcloud':
+      return nextcloudAdapter;
+    default:
+      throw new Error(`${creds.provider} does not support file operations yet`);
+  }
+}
+
+function liveCredentials(accountId: AccountId): ProviderCredentials {
+  const creds = credentialStore.get(accountId);
+  if (!creds) throw new Error('This account is not connected');
+  if (creds.needsReconnect) throw new NeedsReconnectError();
+  return creds;
+}
+
+/** Run a provider call; a rejected sign-in refreshes the saved state so the UI can show "reconnect". */
+async function withReconnectCheck<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (err) {
+    if (isNeedsReconnect(err)) await credentialStore.reload();
+    throw err;
+  }
+}
+
+function parentRef(parent: FolderItem | null): RemoteRef | null {
+  if (!parent) return null;
+  if (!parent.remote) throw new Error(`“${parent.name}” only exists in CloudBreak, not in the cloud account`);
+  return parent.remote;
+}
+
+function parentPathOf(path: string): string {
+  return path.split('/').slice(0, -1).join('/') || '/';
+}
+
+function folderFromEntry(accountId: AccountId, entry: RemoteEntry, parent: FolderItem | null): FolderItem {
+  return {
+    id: entry.id,
+    name: entry.name,
+    accountId,
+    parentId: parent?.id,
+    itemCount: 0,
+    remote: { remoteId: entry.remoteId || entry.path, path: entry.path },
+  };
+}
+
 export const cloudService = {
+  /** True for accounts whose files can be uploaded, downloaded and changed. */
+  supportsFileOps(accountId: AccountId): boolean {
+    const creds = credentialStore.get(accountId);
+    return Boolean(creds && creds.provider !== 'MEGA Drive');
+  },
+
+  async uploadFile(
+    accountId: AccountId,
+    parent: FolderItem | null,
+    source: UploadSource,
+    ctx: TransferContext,
+  ): Promise<FileItem> {
+    const creds = liveCredentials(accountId);
+    const entry = await withReconnectCheck(() => adapterFor(creds).upload(creds, parentRef(parent), source, ctx));
+    return fileItemFromEntry(accountId, entry, parent?.id, parentPathOf(entry.path));
+  },
+
+  async downloadFile(file: FileItem, ctx: TransferContext): Promise<DownloadedFile> {
+    const creds = liveCredentials(file.accountId);
+    if (!file.remote) throw new Error('This file is not stored in the cloud account');
+    const remote = file.remote;
+    return withReconnectCheck(() => adapterFor(creds).download(creds, { ...remote, name: file.name }, ctx));
+  },
+
+  async createFolder(accountId: AccountId, parent: FolderItem | null, name: string): Promise<FolderItem> {
+    const creds = liveCredentials(accountId);
+    const entry = await withReconnectCheck(() => adapterFor(creds).createFolder(creds, parentRef(parent), name));
+    return folderFromEntry(accountId, entry, parent);
+  },
+
+  async renameItem(item: FileItem | FolderItem, isFolder: boolean, newName: string): Promise<RemoteEntry> {
+    const creds = liveCredentials(item.accountId);
+    if (!item.remote) throw new Error('This item is not stored in the cloud account');
+    const remote = item.remote;
+    return withReconnectCheck(() => adapterFor(creds).rename(creds, { ...remote, isFolder }, newName));
+  },
+
+  async deleteItem(item: FileItem | FolderItem, isFolder: boolean): Promise<void> {
+    const creds = liveCredentials(item.accountId);
+    if (!item.remote) throw new Error('This item is not stored in the cloud account');
+    const remote = item.remote;
+    return withReconnectCheck(() => adapterFor(creds).remove(creds, { ...remote, isFolder }));
+  },
+
   hasCredentials(accountId: CloudProviderId): boolean {
     return credentialStore.has(accountId);
   },

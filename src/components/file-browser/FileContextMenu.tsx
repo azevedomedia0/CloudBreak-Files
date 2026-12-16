@@ -24,6 +24,7 @@ export interface FileContextMenuProps {
   onTrash: (files: FileItem[]) => void;
   onToggleTag: (files: FileItem[], tag: string) => void;
   onToggleEncrypt?: (file: FileItem) => void;
+  onDownload?: (file: FileItem) => void;
 }
 
 export const FileContextMenu: React.FC<FileContextMenuProps> = ({
@@ -43,6 +44,7 @@ export const FileContextMenu: React.FC<FileContextMenuProps> = ({
   onTrash,
   onToggleTag,
   onToggleEncrypt,
+  onDownload,
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
@@ -139,6 +141,9 @@ export const FileContextMenu: React.FC<FileContextMenuProps> = ({
         <MenuItem label="Unzip / Extract" onClick={() => run(() => onUnzip(file))} />
       )}
 
+      {onDownload && file.remote && !multiple && (
+        <MenuItem label="Download…" onClick={() => run(() => onDownload(file))} />
+      )}
       <MenuSeparator />
       <MenuItem label="Move to Trash" onClick={() => run(() => onTrash(targets))} />
       <MenuSeparator />

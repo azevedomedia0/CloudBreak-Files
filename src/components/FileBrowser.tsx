@@ -50,6 +50,8 @@ interface FileBrowserProps {
   onBatchRestore: (fileIds: string[]) => void;
   onBatchDelete: (fileIds: string[]) => void;
   onRenameFile: (fileId: string, name: string) => void;
+  /** Download a file from its cloud account. Set only when the app can do that. */
+  onDownloadFile?: (file: FileItem) => void;
   onDuplicateFiles: (files: FileItem[]) => string[];
   onCopyFiles: (files: FileItem[]) => void;
   onToggleTag: (fileIds: string[], tag: string) => void;
@@ -98,6 +100,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
   onBatchRestore,
   onBatchDelete,
   onRenameFile,
+  onDownloadFile,
   onDuplicateFiles,
   onCopyFiles,
   onToggleTag,
@@ -794,6 +797,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
           onTrash={trashFiles}
           onToggleTag={(items, tag) => onToggleTag(items.map(item => item.id), tag)}
           onToggleEncrypt={onToggleEncrypt}
+          onDownload={onDownloadFile}
         />
       )}
 

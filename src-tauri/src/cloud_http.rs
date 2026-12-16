@@ -499,6 +499,20 @@ pub async fn send_for_account(
     }
 }
 
+/// Send for an account when `account_id` is given, otherwise as is (a pre-authenticated URL).
+pub async fn send_outgoing(
+    app: &AppHandle,
+    approved: &HashSet<String>,
+    out: Outgoing,
+    account_id: Option<&str>,
+    policy: &Policy,
+) -> Result<reqwest::Response, String> {
+    match account_id {
+        Some(id) => send_for_account(app, approved, out, id, policy).await,
+        None => start(&out, approved, policy).await,
+    }
+}
+
 impl Policy {
     /// For one upload chunk: bigger bodies and more time than a JSON call.
     pub fn for_chunk() -> Self {

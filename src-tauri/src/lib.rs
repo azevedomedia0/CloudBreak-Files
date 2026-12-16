@@ -2,6 +2,7 @@ pub mod blocking;
 pub mod cloud_http;
 pub mod crash_log;
 pub mod cloud_oauth;
+pub mod cloud_transfer;
 pub mod commands;
 pub mod credentials_store;
 pub mod crypto;
@@ -47,6 +48,7 @@ pub fn run() {
         .manage(cloud_http::CloudHosts::default())
         .manage(LocalRoots::default())
         .manage(cloud_oauth::OAuthState::default())
+        .manage(cloud_transfer::TransferState::default())
         .setup(|app| {
             crash_log::install(app.handle());
             local_fs::restore_roots(app.handle(), &app.state::<LocalRoots>());
@@ -101,6 +103,9 @@ pub fn run() {
             cloud_oauth::cloud_oauth_providers,
             cloud_oauth::cloud_oauth_connect,
             cloud_oauth::cloud_oauth_cancel,
+            cloud_transfer::cloud_http_chunk,
+            cloud_transfer::cloud_http_download,
+            cloud_transfer::cloud_transfer_cancel,
             credentials_store::credentials_list,
             credentials_store::credentials_get,
             credentials_store::credentials_save,

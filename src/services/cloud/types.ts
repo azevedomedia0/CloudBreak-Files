@@ -1,4 +1,6 @@
-import { CloudProviderId, FileCategory } from '../../types';
+import { CloudProviderId, FileCategory, RemoteRef } from '../../types';
+
+export type { RemoteRef };
 
 export type CloudProviderKind =
   | 'Google Drive'
@@ -133,4 +135,54 @@ export class NeedsReconnectError extends Error {
 
 export function isNeedsReconnect(err: unknown): err is NeedsReconnectError {
   return err instanceof NeedsReconnectError;
+}
+
+/** The bytes of a file to upload, read a slice at a time so large files never sit in memory whole. */
+export interface UploadSource {
+  name: string;
+  size: number;
+  mimeType: string;
+  read(offset: number, length: number): Promise<Uint8Array>;
+}
+
+export function blobSource(blob: Blob, name: string, mimeType = blob.type || 'application/octet-stream'): UploadSource {
+  return {
+    name,
+    size: blob.size,
+    mimeType,
+    async read(offset, length) {
+      return new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer());
+    },
+  };
+}
+
+export interface TransferContext {
+  /** Identifies the transfer for progress events and cancellation. */
+  transferId: string;
+  signal?: AbortSignal;
+  onProgress?: (done: number, total: number) => void;
+}
+
+export interface DownloadedFile {
+  /** File in the app's temp media folder. */
+  path: string;
+  fileName: string;
+  sizeBytes: number;
+}
+
+/** What every provider can do with files. `parent` is null for the account root. */
+export interface CloudAdapter {
+  upload(creds: ProviderCredentials, parent: RemoteRef | null, source: UploadSource, ctx: TransferContext): Promise<RemoteEntry>;
+  download(creds: ProviderCredentials, file: RemoteRef & { name: string }, ctx: TransferContext): Promise<DownloadedFile>;
+  createFolder(creds: ProviderCredentials, parent: RemoteRef | null, name: string): Promise<RemoteEntry>;
+  rename(creds: ProviderCredentials, target: RemoteRef & { isFolder: boolean }, newName: string): Promise<RemoteEntry>;
+  /** Moves to the provider's trash or recycle bin where it has one. */
+  remove(creds: ProviderCredentials, target: RemoteRef & { isFolder: boolean }): Promise<void>;
+}
+
+export class TransferCancelledError extends Error {
+  constructor() {
+    super('Transfer cancelled');
+    this.name = 'TransferCancelledError';
+  }
 }
