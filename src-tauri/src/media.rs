@@ -667,7 +667,8 @@ pub fn trim_video_stream(req: &VideoTrimRequest) -> Result<MediaProcessResult, M
                     args.push("-an".into());
                 }
             }
-            "mkv" | "mp4" | _ => {
+            // mkv, mp4 and any other container use H.264.
+            _ => {
                 args.extend([
                     "-c:v".into(),
                     "libx264".into(),

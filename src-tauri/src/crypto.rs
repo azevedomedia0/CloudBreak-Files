@@ -29,6 +29,10 @@ const STREAM_V2_HEADER_LEN: usize = 8 + SALT_LEN + 4;
 const STREAM_V2_MAX_CHUNK_SIZE: u64 = 16 * 1024 * 1024;
 const STREAM_V2_KEY_INFO: &[u8] = b"CBSTRM02-file-key";
 const GCM_TAG_LEN: u64 = 16;
+/// Domain-separation label mixed into the file-encryption key derivation. The "aethercloud" prefix is
+/// the app's original name. It is part of the derived key, so changing it (or the verifier label in
+/// `verifier_hash`) would make every existing vault and encrypted file undecryptable. The interop
+/// fixture and the Web Crypto implementation in `scripts/cross-crypto-roundtrip.mts` use the same strings.
 const SESSION_KEY_DOMAIN: &[u8] = b"aethercloud-file-session";
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -123,7 +127,8 @@ hex_array_module!(hex_array_16, 16);
 hex_array_module!(hex_array_32, 32);
 
 fn verifier_hash(passphrase: &str, salt: &[u8; SALT_LEN], iterations: u32) -> [u8; KEY_LEN] {
-    // Domain separation: the verifier differs from the encryption key.
+    // Domain separation: the verifier differs from the encryption key. Never rename this label (see
+    // `SESSION_KEY_DOMAIN`): saved vaults check passphrases against hashes made with it.
     let mut domain_salt = b"aethercloud-vault-verifier".to_vec();
     domain_salt.extend_from_slice(salt);
     derive_key_with(passphrase, &domain_salt, iterations)

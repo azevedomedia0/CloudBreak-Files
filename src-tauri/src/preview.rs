@@ -292,6 +292,7 @@ fn try_qlmanage(_source: &Path, _dest: &Path, _edge: u32) -> bool {
     false
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn tempfile_dir_beside(dest: &Path) -> Result<PathBuf, String> {
     let parent = dest.parent().unwrap_or_else(|| Path::new("."));
     let dir = parent.join(format!(".ql-{}", uuid::Uuid::new_v4()));

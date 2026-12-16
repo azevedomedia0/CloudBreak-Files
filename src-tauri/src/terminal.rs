@@ -416,9 +416,9 @@ mod tests {
     #[test]
     fn start_dir_defaults_to_first_added_folder() {
         let root = temp_dir("root");
-        let got = resolve_start_dir(&[root.clone()], None).unwrap();
+        let got = resolve_start_dir(std::slice::from_ref(&root), None).unwrap();
         assert_eq!(got, root);
-        assert_eq!(resolve_start_dir(&[root.clone()], Some("  ")).unwrap(), root);
+        assert_eq!(resolve_start_dir(std::slice::from_ref(&root), Some("  ")).unwrap(), root);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -426,9 +426,9 @@ mod tests {
     fn start_dir_requires_an_added_folder() {
         assert!(resolve_start_dir(&[], None).is_err());
         let root = temp_dir("only");
-        assert!(resolve_start_dir(&[root.clone()], Some("/")).is_err());
-        assert!(resolve_start_dir(&[root.clone()], Some("/etc")).is_err());
-        assert!(resolve_start_dir(&[root.clone()], Some("relative/path")).is_err());
+        assert!(resolve_start_dir(std::slice::from_ref(&root), Some("/")).is_err());
+        assert!(resolve_start_dir(std::slice::from_ref(&root), Some("/etc")).is_err());
+        assert!(resolve_start_dir(std::slice::from_ref(&root), Some("relative/path")).is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -439,10 +439,10 @@ mod tests {
         std::fs::create_dir_all(&child).unwrap();
         let file = root.join("note.txt");
         std::fs::write(&file, b"x").unwrap();
-        assert_eq!(resolve_start_dir(&[root.clone()], child.to_str()).unwrap(), child);
+        assert_eq!(resolve_start_dir(std::slice::from_ref(&root), child.to_str()).unwrap(), child);
         let escape = format!("{}/project/../..", root.display());
-        assert!(resolve_start_dir(&[root.clone()], Some(&escape)).is_err());
-        assert!(resolve_start_dir(&[root.clone()], file.to_str()).is_err());
+        assert!(resolve_start_dir(std::slice::from_ref(&root), Some(&escape)).is_err());
+        assert!(resolve_start_dir(std::slice::from_ref(&root), file.to_str()).is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -453,7 +453,7 @@ mod tests {
         let outside = temp_dir("link-outside");
         let link = root.join("escape");
         std::os::unix::fs::symlink(&outside, &link).unwrap();
-        assert!(resolve_start_dir(&[root.clone()], link.to_str()).is_err());
+        assert!(resolve_start_dir(std::slice::from_ref(&root), link.to_str()).is_err());
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&outside);
     }

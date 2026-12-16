@@ -4,6 +4,7 @@ use serde::Serialize;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
 use std::process::Command;
 use std::time::UNIX_EPOCH;
 use tauri::{AppHandle, Manager, State};
@@ -23,6 +24,7 @@ pub struct SystemSearchHit {
     pub is_dir: bool,
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn escape_spotlight(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
 }
@@ -117,6 +119,7 @@ fn mdfind(_query: &str) -> Result<Vec<PathBuf>, String> {
     Err("System-wide search is only available on macOS".into())
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn parse_mdfind_paths(stdout: &[u8]) -> Vec<PathBuf> {
     String::from_utf8_lossy(stdout)
         .lines()

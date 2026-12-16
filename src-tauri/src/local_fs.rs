@@ -661,7 +661,7 @@ fn ensure_standard_folders_blocking(app: &AppHandle) -> Vec<LocalFolder> {
         if !path.is_dir() {
             continue;
         }
-        match add_root_ex(&app, &state, path.clone(), true, false) {
+        match add_root_ex(app, state, path.clone(), true, false) {
             Ok((folder, changed)) => {
                 dirty |= changed;
                 let mut extra_paths = Vec::new();
@@ -677,7 +677,7 @@ fn ensure_standard_folders_blocking(app: &AppHandle) -> Vec<LocalFolder> {
                             .unwrap_or(display_name.as_str());
                         if let Some(twin) = icloud_drive_twin(home, relative) {
                             if let Ok((_, twin_changed)) =
-                                add_root_ex(&app, &state, twin.clone(), true, false)
+                                add_root_ex(app, state, twin.clone(), true, false)
                             {
                                 dirty |= twin_changed;
                                 extra_paths.push(twin.to_string_lossy().into_owned());
@@ -691,9 +691,9 @@ fn ensure_standard_folders_blocking(app: &AppHandle) -> Vec<LocalFolder> {
                         let user_apps = home.join("Applications");
                         if user_apps.is_dir() {
                             if let Ok(canon) = fs::canonicalize(&user_apps) {
-                                if canon != PathBuf::from(&folder.path) {
+                                if canon != folder.path {
                                     if let Ok((_, apps_changed)) =
-                                        add_root_ex(&app, &state, user_apps.clone(), true, false)
+                                        add_root_ex(app, state, user_apps.clone(), true, false)
                                     {
                                         dirty |= apps_changed;
                                         extra_paths.push(canon.to_string_lossy().into_owned());
@@ -715,7 +715,7 @@ fn ensure_standard_folders_blocking(app: &AppHandle) -> Vec<LocalFolder> {
         }
     }
     if dirty {
-        if let (Ok(file), Ok(guard)) = (roots_file(&app), state.roots.lock()) {
+        if let (Ok(file), Ok(guard)) = (roots_file(app), state.roots.lock()) {
             let _ = save_roots(&file, &guard);
         }
     }
@@ -816,6 +816,7 @@ pub async fn local_trash_file(path: String, app: AppHandle) -> Result<(), String
 /// On macOS this uses the system file manager directly. The default (asking Finder) would need
 /// Automation permission and show a prompt.
 fn move_to_trash(path: &Path) -> Result<(), trash::Error> {
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut ctx = trash::TrashContext::default();
     #[cfg(target_os = "macos")]
     {
@@ -1111,7 +1112,7 @@ mod tests {
         let stub = t.0.join("Safari.app");
         std::os::unix::fs::symlink(&outside.0, &stub).unwrap();
         // Full canonicalize leaves the allowed root — resolve_in_roots must fail.
-        assert!(resolve_in_roots(&[t.0.clone()], &stub).is_err());
+        assert!(resolve_in_roots(std::slice::from_ref(&t.0), &stub).is_err());
         let state = LocalRoots {
             roots: Mutex::new(vec![t.0.clone()]),
             session_only: Mutex::new(Vec::new()),
