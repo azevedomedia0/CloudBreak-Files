@@ -439,7 +439,7 @@ impl CloudHosts {
                 Some(set) => set,
                 None => {
                     // First launch after upgrade: keep existing Nextcloud accounts working.
-                    let creds = crate::credentials_store::credentials_list().map_err(|e| {
+                    let creds = crate::credentials_store::credentials_list_blocking().map_err(|e| {
                         format!("Could not read saved accounts to migrate approved hosts: {e}")
                     })?;
                     let seeded = nextcloud_hosts_from_credentials(&creds);

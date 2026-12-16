@@ -88,7 +88,7 @@ pub struct ProviderCredentials {
     pub updated_at: String,
 }
 
-fn credentials_list_blocking() -> Result<Vec<ProviderCredentials>, String> {
+pub(crate) fn credentials_list_blocking() -> Result<Vec<ProviderCredentials>, String> {
     let _guard = keychain_guard();
     let ids = load_index()?;
     let mut out = Vec::with_capacity(ids.len());
