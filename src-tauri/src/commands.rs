@@ -492,17 +492,25 @@ mod tests {
         dir.join(vault_store::VAULT_FILE)
     }
 
+    fn unlocked(result: Result<UnlockOutcome, String>) -> Result<(), String> {
+        result.map(|_| ())
+    }
+
     #[test]
-    fn first_unlock_saves_the_verifier_and_later_unlocks_check_it() {
+    fn first_unlock_saves_the_vault_and_later_unlocks_check_it() {
         let path = vault_path();
         let st = state();
-        assert_eq!(unlock_with(&st, &path, PASS), Ok(true));
+        let first = unlock_with(&st, &path, PASS).unwrap();
+        assert!(first.created);
+        assert!(first.recovery_key.is_some());
         assert!(path.exists());
         lock(&st.vault).clear_session();
 
-        assert_eq!(unlock_with(&st, &path, "not the passphrase"), Err("Incorrect passphrase".into()));
+        assert_eq!(unlocked(unlock_with(&st, &path, "not the passphrase")), Err("Incorrect passphrase".into()));
         assert!(!lock(&st.vault).unlocked);
-        assert_eq!(unlock_with(&st, &path, PASS), Ok(true));
+        let again = unlock_with(&st, &path, PASS).unwrap();
+        assert!(!again.created);
+        assert!(again.recovery_key.is_none());
         assert!(lock(&st.vault).unlocked);
     }
 
@@ -529,12 +537,12 @@ mod tests {
                 }
             }
         }
-        assert_eq!(worker.join().unwrap(), Ok(true));
+        assert_eq!(unlocked(worker.join().unwrap()), Ok(()));
         assert!(checked_while_locked, "vault mutex was held for the whole unlock");
     }
 
     #[test]
-    fn two_first_unlocks_at_once_agree_on_one_verifier() {
+    fn two_first_unlocks_at_once_agree_on_one_vault() {
         let path = vault_path();
         let st = Arc::new(state());
         let handles: Vec<_> = (0..2)
@@ -544,12 +552,13 @@ mod tests {
                 thread::spawn(move || unlock_with(&st, &path, PASS))
             })
             .collect();
-        for h in handles {
-            assert_eq!(h.join().unwrap(), Ok(true));
-        }
-        let saved = vault_store::load(&path).unwrap().expect("saved verifier");
-        let in_memory = lock(&st.vault).verifier.clone().expect("verifier in memory");
-        assert_eq!(saved.hash(), in_memory.hash());
-        assert_eq!(saved.salt(), in_memory.salt());
+        let created: Vec<bool> = handles
+            .into_iter()
+            .map(|h| h.join().unwrap().expect("unlock").created)
+            .collect();
+        assert_eq!(created.iter().filter(|c| **c).count(), 1, "exactly one unlock creates the vault");
+        let saved = vault_store::load(&path).unwrap().expect("saved vault");
+        assert!(vault_store::unlock(&saved, PASS).is_ok());
+        assert!(lock(&st.vault).unlocked);
     }
 }
