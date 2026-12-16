@@ -1,6 +1,6 @@
 /**
  * Small in-app error log. Entries go to the console and to a bounded in-memory buffer that the
- * error screens expose through "Copy diagnostics". Nothing is written to disk or sent anywhere.
+ * error screens expose through "Copy diagnostics". Nothing from here is written to disk or sent anywhere (Rust panics are logged separately by `crash_log.rs`).
  * Never pass file contents, passphrases, tokens or full paths as `context` or `detail`.
  */
 

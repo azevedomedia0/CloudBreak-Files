@@ -112,8 +112,9 @@ pub fn build_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         None::<&str>,
     )?;
     let sep = PredefinedMenuItem::separator(app)?;
+    let logs_i = MenuItem::with_id(app, "reveal_logs", "Reveal Logs", true, None::<&str>)?;
     let quit_i = MenuItem::with_id(app, "quit", "Quit CloudBreak Files", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show_i, &sep, &status_i, &sep, &quit_i])?;
+    let menu = Menu::with_items(app, &[&show_i, &sep, &status_i, &sep, &logs_i, &quit_i])?;
 
     let icon = compose_tray_icon(TrayStatus::Idle)?;
 
@@ -125,6 +126,11 @@ pub fn build_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => show_main_window(app),
+            "reveal_logs" => {
+                if let Err(err) = crate::crash_log::reveal(app) {
+                    eprintln!("{err}");
+                }
+            }
             "quit" => app.exit(0),
             _ => {}
         })
@@ -189,13 +195,14 @@ pub fn refresh_tray_status(app: &AppHandle) {
     let _ = tray.set_tooltip(Some(status.tooltip()));
 
     // Rebuild menu so the disabled status line stays accurate.
-    if let (Ok(show_i), Ok(status_i), Ok(sep), Ok(quit_i)) = (
+    if let (Ok(show_i), Ok(status_i), Ok(sep), Ok(logs_i), Ok(quit_i)) = (
         MenuItem::with_id(app, "show", "Show CloudBreak Files", true, None::<&str>),
         MenuItem::with_id(app, "status", status.label(), false, None::<&str>),
         PredefinedMenuItem::separator(app),
+        MenuItem::with_id(app, "reveal_logs", "Reveal Logs", true, None::<&str>),
         MenuItem::with_id(app, "quit", "Quit CloudBreak Files", true, None::<&str>),
     ) {
-        if let Ok(menu) = Menu::with_items(app, &[&show_i, &sep, &status_i, &sep, &quit_i]) {
+        if let Ok(menu) = Menu::with_items(app, &[&show_i, &sep, &status_i, &sep, &logs_i, &quit_i]) {
             let _ = tray.set_menu(Some(menu));
         }
     }

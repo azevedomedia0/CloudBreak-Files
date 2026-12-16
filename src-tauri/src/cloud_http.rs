@@ -26,7 +26,12 @@ const MAX_HEADERS: usize = 64;
 const MAX_HEADER_VALUE_BYTES: usize = 16 * 1024;
 const MAX_REDIRECTS: usize = 5;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-const TOTAL_TIMEOUT: Duration = Duration::from_secs(45);
+/// Upper bound for any request; a destination can only shorten it (see `destination_timeout`).
+const TOTAL_TIMEOUT: Duration = Duration::from_secs(60);
+/// Google, Dropbox and Microsoft answer API calls quickly, so a stall there is an outage.
+const PROVIDER_TIMEOUT: Duration = Duration::from_secs(30);
+/// Self-hosted servers (Nextcloud) can be slow on large folder listings.
+const APPROVED_HOST_TIMEOUT: Duration = Duration::from_secs(60);
 const HOSTS_FILE: &str = "cloud_hosts.json";
 
 /// Hosts the first request of a provider call may go to (the host itself or any subdomain).
@@ -110,6 +115,14 @@ impl Policy {
 enum Destination {
     Provider,
     ApprovedHost(String),
+}
+
+/// How long to wait for this kind of destination, before the policy's own cap is applied.
+fn destination_timeout(destination: &Destination) -> Duration {
+    match destination {
+        Destination::Provider => PROVIDER_TIMEOUT,
+        Destination::ApprovedHost(_) => APPROVED_HOST_TIMEOUT,
+    }
 }
 
 fn host_matches_suffix(host: &str, suffix: &str) -> bool {
@@ -306,6 +319,7 @@ async fn execute(
     }
     let url = reqwest::Url::parse(&req.url).map_err(|_| "Invalid URL".to_string())?;
     let destination = classify(&url, approved, policy)?;
+    let timeout = policy.total_timeout.min(destination_timeout(&destination));
 
     let redirect_from = destination.clone();
     let redirect_policy = policy.clone();
@@ -321,7 +335,7 @@ async fn execute(
 
     let mut builder = reqwest::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(policy.total_timeout)
+        .timeout(timeout)
         .redirect(redirects);
     if policy.block_private_addresses {
         builder = builder.dns_resolver(std::sync::Arc::new(PublicOnlyResolver));
@@ -368,7 +382,7 @@ async fn execute(
             headers,
         })
     };
-    tokio::time::timeout(policy.total_timeout, fut)
+    tokio::time::timeout(timeout, fut)
         .await
         .map_err(|_| "Request timed out".to_string())?
 }
@@ -528,6 +542,20 @@ mod tests {
 
     fn prod_classify(s: &str, hosts: &[&str]) -> Result<Destination, String> {
         classify(&url(s), &approved(hosts), &Policy::production())
+    }
+
+    #[test]
+    fn providers_time_out_sooner_than_self_hosted_servers() {
+        let policy = Policy::production();
+        let provider = policy.total_timeout.min(destination_timeout(&Destination::Provider));
+        let nextcloud = policy
+            .total_timeout
+            .min(destination_timeout(&Destination::ApprovedHost("cloud.example.org".into())));
+        assert_eq!(provider, Duration::from_secs(30));
+        assert_eq!(nextcloud, Duration::from_secs(60));
+        // A shorter policy cap (tests, future callers) always wins over the destination default.
+        let short = Duration::from_millis(600);
+        assert_eq!(short.min(destination_timeout(&Destination::Provider)), short);
     }
 
     #[test]

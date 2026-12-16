@@ -1,5 +1,6 @@
 import React from 'react';
 import { resetFailedLazyLoads } from '../../utils/lazyNamed';
+import { appLog } from '../../services/appLogBridge';
 import { formatDiagnostics, logError } from '../../utils/logger';
 
 export type BoundaryVariant = 'app' | 'modal' | 'panel';
@@ -121,6 +122,15 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
           >
             {copied ? 'Copied' : 'Copy diagnostics'}
           </button>
+          {appLog.available() && (
+            <button
+              type="button"
+              onClick={() => void appLog.reveal().catch(err => logError('Reveal logs', err))}
+              className="px-3 py-1.5 rounded-lg bg-white/5 text-neutral-400 text-xs hover:bg-white/10"
+            >
+              Reveal logs
+            </button>
+          )}
         </div>
       </div>
     );
