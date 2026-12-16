@@ -26,6 +26,8 @@ export interface AppPreferences {
   defaultView: AppViewMode;
   theme: AppTheme;
   autoLockMinutes: number;
+  /** Also lock the vault when the window is hidden or the computer wakes from sleep. */
+  lockOnHide: boolean;
   rustEngineEnabled: boolean;
   reduceMotion: boolean;
   compactSidebar: boolean;
@@ -40,6 +42,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   defaultView: 'icons',
   theme: 'dark',
   autoLockMinutes: 15,
+  lockOnHide: false,
   rustEngineEnabled: true,
   reduceMotion: false,
   compactSidebar: false,

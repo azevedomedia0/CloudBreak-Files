@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Play } from '@/src/icons';
 import { FileItem, VideoConvertOptions, CloudAccount, FolderItem, isAudioConvertFormat, convertFormatMime } from '../types';
 import { discardTempOutput, getFfmpegStatus, trimAndTranscode, type FfmpegStatus } from '../services/mediaBridge';
+import { isCancelled } from '../services/jobBridge';
 import { localFs } from '../services/localFsBridge';
 import { isTauri } from '@tauri-apps/api/core';
 import { PlayerHeader } from './video-player/PlayerHeader';
@@ -301,6 +302,9 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   const ffmpegMissing = isTauri() && ffmpegStatus !== null && !ffmpegStatus.available;
 
   // Perform Transcode / Convert (ffmpeg in Tauri, MediaRecorder in browser)
+  const transcodeAbort = useRef<AbortController | null>(null);
+  const cancelTranscode = () => transcodeAbort.current?.abort();
+
   const startTranscode = async () => {
     if (ffmpegMissing) {
       setSaveError(ffmpegStatus?.installHint || 'ffmpeg is required to convert video.');
@@ -316,6 +320,8 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     dropOutput();
     setTranscodedResultUrl(null);
 
+    const abort = new AbortController();
+    transcodeAbort.current = abort;
     try {
       const result = await trimAndTranscode(
         {
@@ -331,15 +337,18 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
           includeAudio: convertOptions.includeAudio,
         },
         pct => setTranscodeProgress(pct),
+        abort.signal,
       );
       outputPathRef.current = result.outputPath ?? null;
       setTranscodedResultUrl(result.blobUrl);
       setTranscodeProgress(100);
       setTranscodeComplete(true);
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : String(err));
+      // A cancel the user asked for is not an error.
+      setSaveError(isCancelled(err) ? null : err instanceof Error ? err.message : String(err));
       setTranscodeComplete(false);
     } finally {
+      transcodeAbort.current = null;
       setIsTranscoding(false);
     }
   };
@@ -608,6 +617,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
                 transcodeProgress={transcodeProgress}
                 transcodeComplete={transcodeComplete}
                 startTranscode={startTranscode}
+                cancelTranscode={isTauri() ? cancelTranscode : undefined}
                 accounts={accounts}
                 folders={folders}
                 destination={destination}

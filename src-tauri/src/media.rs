@@ -7,7 +7,7 @@ use image::{DynamicImage, GenericImageView, ImageFormat, ImageReader, Rgba, Rgba
 use serde::{Deserialize, Serialize};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -101,6 +101,9 @@ pub struct VideoTrimRequest {
     /// lossless | high | balanced | compact
     #[serde(default = "default_quality")]
     pub quality: String,
+    /// Lets the web view show progress (`job-progress` events) and cancel with `job_cancel`.
+    #[serde(default)]
+    pub job_id: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -572,8 +575,108 @@ fn crf_for_quality(quality: &str) -> &'static str {
     }
 }
 
+const CANCELLED: &str = "Cancelled";
+
+/// Run ffmpeg to completion, turning its `-progress pipe:1` output into percent done.
+/// Polls `should_cancel` about every 50 ms and kills the process when it returns true.
+fn run_ffmpeg(
+    program: &Path,
+    args: &[String],
+    total_seconds: f64,
+    should_cancel: &dyn Fn() -> bool,
+    on_progress: &mut dyn FnMut(f64),
+) -> Result<(), MediaError> {
+    use std::io::{BufRead, BufReader};
+    use std::sync::mpsc;
+
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| MediaError::Message(format!("Failed to spawn ffmpeg: {e}")))?;
+    let stdout = child.stdout.take().expect("piped stdout");
+    let stderr = child.stderr.take().expect("piped stderr");
+
+    let (tx, rx) = mpsc::channel::<f64>();
+    let progress_reader = std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            // `out_time_ms` is microseconds too (an old ffmpeg naming quirk).
+            let micros = line
+                .strip_prefix("out_time_us=")
+                .or_else(|| line.strip_prefix("out_time_ms="))
+                .and_then(|v| v.trim().parse::<i64>().ok());
+            if let Some(micros) = micros {
+                let _ = tx.send(micros as f64 / 1_000_000.0);
+            }
+        }
+    });
+    // Keep draining stderr so ffmpeg never blocks on a full pipe; only the last lines matter.
+    let error_reader = std::thread::spawn(move || {
+        let mut tail: std::collections::VecDeque<String> = std::collections::VecDeque::new();
+        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            if tail.len() == 20 {
+                tail.pop_front();
+            }
+            tail.push_back(line);
+        }
+        tail
+    });
+
+    let report = |rx: &mpsc::Receiver<f64>, on_progress: &mut dyn FnMut(f64)| {
+        let mut latest = None;
+        while let Ok(seconds) = rx.try_recv() {
+            latest = Some(seconds);
+        }
+        if let (Some(seconds), true) = (latest, total_seconds > 0.0) {
+            // Never report 100 until ffmpeg has actually exited successfully.
+            on_progress((seconds / total_seconds * 100.0).clamp(0.0, 99.0));
+        }
+    };
+
+    let status = loop {
+        report(&rx, on_progress);
+        if should_cancel() {
+            let _ = child.kill();
+            let _ = child.wait();
+            // The reader threads end on their own when the pipes close; do not wait for them here.
+            return Err(MediaError::Message(CANCELLED.into()));
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Err(e) => return Err(MediaError::Message(format!("Failed to wait for ffmpeg: {e}"))),
+        }
+    };
+    let _ = progress_reader.join();
+    let tail = error_reader.join().unwrap_or_default();
+    report(&rx, on_progress);
+
+    if !status.success() {
+        let hint = tail
+            .iter()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .map(String::as_str)
+            .unwrap_or("ffmpeg failed");
+        return Err(MediaError::Message(format!("ffmpeg error: {hint}")));
+    }
+    Ok(())
+}
+
 /// Trim / transcode with system ffmpeg. Returns metadata for the output file.
 pub fn trim_video_stream(req: &VideoTrimRequest) -> Result<MediaProcessResult, MediaError> {
+    trim_video_stream_with(req, &|| false, &mut |_| {})
+}
+
+/// Like `trim_video_stream`, reporting percent done and stopping when `should_cancel` returns true.
+/// A cancelled run kills ffmpeg, removes the partial output and returns the message "Cancelled".
+pub fn trim_video_stream_with(
+    req: &VideoTrimRequest,
+    should_cancel: &dyn Fn() -> bool,
+    on_progress: &mut dyn FnMut(f64),
+) -> Result<MediaProcessResult, MediaError> {
     if req.end_seconds <= req.start_seconds {
         return Err(MediaError::Message(
             "end_seconds must be greater than start_seconds".into(),
@@ -603,6 +706,9 @@ pub fn trim_video_stream(req: &VideoTrimRequest) -> Result<MediaProcessResult, M
 
     let mut args: Vec<String> = vec![
         "-y".into(),
+        "-progress".into(),
+        "pipe:1".into(),
+        "-nostats".into(),
         "-ss".into(),
         format!("{:.3}", req.start_seconds),
         "-to".into(),
@@ -693,20 +799,13 @@ pub fn trim_video_stream(req: &VideoTrimRequest) -> Result<MediaProcessResult, M
 
     args.push(req.output_path.clone());
 
-    let output_status = Command::new(&ffmpeg)
-        .args(&args)
-        .output()
-        .map_err(|e| MediaError::Message(format!("Failed to spawn ffmpeg: {e}")))?;
-
-    if !output_status.status.success() {
-        let stderr = String::from_utf8_lossy(&output_status.stderr);
-        let hint = stderr
-            .lines()
-            .rev()
-            .find(|l| !l.trim().is_empty())
-            .unwrap_or("ffmpeg failed");
-        return Err(MediaError::Message(format!("ffmpeg error: {hint}")));
+    if let Err(err) = run_ffmpeg(&ffmpeg, &args, duration, should_cancel, on_progress) {
+        if matches!(&err, MediaError::Message(m) if m == CANCELLED) {
+            let _ = std::fs::remove_file(output);
+        }
+        return Err(err);
     }
+    on_progress(100.0);
 
     let bytes = std::fs::read(output).map_err(|e| MediaError::Message(e.to_string()))?;
     Ok(MediaProcessResult {
@@ -743,6 +842,47 @@ pub fn stage_temp_file(app_temp: &Path, data: &[u8], extension: &str) -> Result<
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    fn sh(script: &str) -> Vec<String> {
+        vec!["-c".into(), script.into()]
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ffmpeg_progress_lines_become_percent_and_never_reach_100_early() {
+        let mut seen: Vec<f64> = Vec::new();
+        let script = "printf 'out_time_us=N/A\\nout_time_us=500000\\n'; sleep 0.3; printf 'out_time_ms=2000000\\n'; sleep 0.3";
+        run_ffmpeg(Path::new("sh"), &sh(script), 2.0, &|| false, &mut |p| seen.push(p)).unwrap();
+        assert!(seen.contains(&25.0), "{seen:?}");
+        assert!(seen.iter().all(|p| *p <= 99.0), "{seen:?}");
+        assert_eq!(seen.last(), Some(&99.0));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failing_ffmpeg_reports_its_last_stderr_line() {
+        let err = run_ffmpeg(Path::new("sh"), &sh("echo noise >&2; echo boom >&2; exit 3"), 1.0, &|| false, &mut |_| {})
+            .unwrap_err();
+        assert_eq!(err.to_string(), "ffmpeg error: boom");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancel_kills_ffmpeg_promptly() {
+        let started = std::time::Instant::now();
+        let cancel_after = std::time::Duration::from_millis(200);
+        let err = run_ffmpeg(
+            Path::new("sh"),
+            &sh("sleep 30"),
+            1.0,
+            &|| started.elapsed() > cancel_after,
+            &mut |_| {},
+        )
+        .unwrap_err();
+        assert_eq!(err.to_string(), CANCELLED);
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "took {:?}", started.elapsed());
+    }
+
     use super::*;
 
     fn solid_png(w: u32, h: u32, color: [u8; 3]) -> Vec<u8> {
@@ -826,6 +966,7 @@ mod tests {
             include_audio: true,
             fps: 30,
             quality: "high".into(),
+            job_id: None,
         };
         assert!(trim_video_stream(&req).is_err());
     }
@@ -879,6 +1020,7 @@ mod tests {
             include_audio: true,
             fps: 24,
             quality: "balanced".into(),
+            job_id: None,
         };
         let result = trim_video_stream(&req).expect("trim_video_stream");
         assert!(result.success);

@@ -21,6 +21,7 @@ import { FILE_MENU_ACTION_EVENT, FileMenuActionDetail } from '../utils/fileMenuB
 import { previewBridge } from '../services/previewBridge';
 import type { SwarmStatus } from '../services/p2pBridge';
 import { AudioPlayerBar } from './AudioPlayerBar';
+import { emptyStateCopy } from '../utils/emptyState';
 import { NAV_KEYS, NavContext, NavKey, collectNavEntries, findNavTarget, navModeOf } from '../a11y/itemNavigation';
 import { NAV_MORE_EVENT } from './file-browser/IconsView';
 
@@ -138,6 +139,9 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
   const groupByLocation =
     (selectedCategory === 'files' || selectedCategory === 'photo' || selectedCategory === 'video')
     && (viewMode === 'icons' || viewMode === 'list');
+  const emptyCopy = emptyStateCopy({
+    accounts, selectedAccountId, selectedFolder, selectedLibrary, selectedCategory, selectedSourceId, systemSearchActive,
+  });
   const localFolders = useMemo(
     () => sortLocalRootFolders(folders.filter(folder => folder.accountId === 'all' && !folder.parentId)),
     [folders],
@@ -642,10 +646,8 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
             <div className="w-16 h-16 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-neutral-500 mb-3 shadow-inner">
               <Folder className="w-8 h-8" aria-hidden />
             </div>
-            <p className="text-sm font-medium text-neutral-300">This directory is empty</p>
-            <p className="text-xs text-neutral-400 mt-1 max-w-sm">
-              Drag & drop media files to upload directly into this cloud storage bucket.
-            </p>
+            <p className="text-sm font-medium text-neutral-300">{emptyCopy.title}</p>
+            <p className="text-xs text-neutral-400 mt-1 max-w-sm">{emptyCopy.body}</p>
           </div>
         )}
 

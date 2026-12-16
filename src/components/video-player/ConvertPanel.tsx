@@ -19,6 +19,8 @@ export interface ConvertPanelProps {
   transcodeProgress: number;
   transcodeComplete: boolean;
   startTranscode: () => void;
+  /** Stops a conversion that is running (the desktop app stops ffmpeg). */
+  cancelTranscode?: () => void;
   accounts: CloudAccount[];
   folders: FolderItem[];
   destination: SaveDestination;
@@ -42,7 +44,7 @@ const fieldClass = 'w-full bg-neutral-950 border border-neutral-800 rounded-lg p
 const labelClass = 'text-[11px] font-semibold text-neutral-400 uppercase tracking-wider block mb-2';
 
 export const ConvertPanel: React.FC<ConvertPanelProps> = ({
-  file, duration, convertOptions, setConvertOptions, isTranscoding, transcodeProgress, transcodeComplete, startTranscode,
+  file, duration, convertOptions, setConvertOptions, isTranscoding, transcodeProgress, transcodeComplete, startTranscode, cancelTranscode,
   accounts, folders, destination, setDestination, baseName, defaultBaseName, setBaseName, isTrimmed, onEditTrim,
   savedLocalName, saveError, localFolderName, onBrowseLocal, handleSaveConvertedToCloud, handleSaveToComputer,
 }) => {
@@ -293,6 +295,17 @@ export const ConvertPanel: React.FC<ConvertPanelProps> = ({
               style={{ width: `${transcodeProgress}%` }}
             />
           </div>
+          {cancelTranscode && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={cancelTranscode}
+                className="px-2.5 py-1 rounded-lg bg-white/8 text-neutral-200 text-[11px] hover:bg-white/14"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
         </div>
       ) : transcodeComplete ? (
         <div className="p-4 bg-emerald-950/30 border border-emerald-700/50 rounded-xl space-y-3">

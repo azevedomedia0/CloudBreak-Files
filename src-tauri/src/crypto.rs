@@ -67,6 +67,8 @@ pub enum CryptoError {
     InvalidRecoveryKey,
     #[error("I/O error: {0}")]
     Io(String),
+    #[error("Cancelled")]
+    Cancelled,
 }
 
 /// Reject empty or short passphrases.
@@ -276,11 +278,23 @@ pub fn encrypt_file_stream(
     dst: &Path,
     key: &[u8; KEY_LEN],
 ) -> Result<StreamEncryptResult, CryptoError> {
-    let mut salt = [0u8; SALT_LEN];
-    rand::thread_rng().fill_bytes(&mut salt);
-    encrypt_file_stream_with(src, dst, key, &salt, STREAM_CHUNK_SIZE)
+    encrypt_file_stream_progress(src, dst, key, &mut |_, _| true)
 }
 
+/// Like `encrypt_file_stream`, calling `progress(bytes_done, bytes_total)` after every chunk.
+/// Returning `false` from it cancels: the temp file is removed and `CryptoError::Cancelled` returned.
+pub fn encrypt_file_stream_progress(
+    src: &Path,
+    dst: &Path,
+    key: &[u8; KEY_LEN],
+    progress: &mut dyn FnMut(u64, u64) -> bool,
+) -> Result<StreamEncryptResult, CryptoError> {
+    let mut salt = [0u8; SALT_LEN];
+    rand::thread_rng().fill_bytes(&mut salt);
+    encrypt_stream_inner(src, dst, key, &salt, STREAM_CHUNK_SIZE, progress)
+}
+
+#[cfg(test)]
 fn encrypt_file_stream_with(
     src: &Path,
     dst: &Path,
@@ -288,10 +302,22 @@ fn encrypt_file_stream_with(
     salt: &[u8; SALT_LEN],
     chunk_size: usize,
 ) -> Result<StreamEncryptResult, CryptoError> {
+    encrypt_stream_inner(src, dst, key, salt, chunk_size, &mut |_, _| true)
+}
+
+fn encrypt_stream_inner(
+    src: &Path,
+    dst: &Path,
+    key: &[u8; KEY_LEN],
+    salt: &[u8; SALT_LEN],
+    chunk_size: usize,
+    progress: &mut dyn FnMut(u64, u64) -> bool,
+) -> Result<StreamEncryptResult, CryptoError> {
     let header = stream_v2_header(salt, chunk_size as u32);
     let cipher = stream_v2_cipher(key, salt, &header)?;
 
     let mut input = File::open(src).map_err(io_err)?;
+    let source_len = input.metadata().map_err(io_err)?.len();
     let mut out = AtomicOutput::create(dst)?;
 
     out.write_all(&header)?;
@@ -320,6 +346,9 @@ fn encrypt_file_stream_with(
         chunk_count = chunk_count
             .checked_add(1)
             .ok_or(CryptoError::EncryptionFailure)?;
+        if !progress(total, source_len.max(total)) {
+            return Err(CryptoError::Cancelled);
+        }
         if is_final {
             break;
         }
@@ -1296,5 +1325,41 @@ mod tests {
             assert_eq!(std::fs::read(&enc).unwrap(), b"existing");
             assert_eq!(dir.entries(), ["subdir", "x.cbenc"]);
         }
+    }
+
+    #[test]
+    fn encrypt_reports_progress_up_to_the_full_size() {
+        let dir = TempDir::new();
+        let key = [8u8; KEY_LEN];
+        let src = dir.path("big.bin");
+        std::fs::write(&src, vec![7u8; 5000]).unwrap();
+        let mut seen: Vec<(u64, u64)> = Vec::new();
+        let result = encrypt_stream_inner(&src, &dir.path("big.cbenc"), &key, &[1u8; SALT_LEN], 1024, &mut |done, total| {
+            seen.push((done, total));
+            true
+        })
+        .unwrap();
+        assert_eq!(result.size_bytes, 5000);
+        assert_eq!(seen.len(), 5);
+        assert!(seen.windows(2).all(|w| w[0].0 < w[1].0), "progress only moves forward: {seen:?}");
+        assert_eq!(seen.last(), Some(&(5000, 5000)));
+    }
+
+    #[test]
+    fn a_cancelled_encrypt_removes_its_temp_file_and_keeps_an_existing_target() {
+        let dir = TempDir::new();
+        let key = [8u8; KEY_LEN];
+        let src = dir.path("big.bin");
+        let dst = dir.path("big.cbenc");
+        std::fs::write(&src, vec![7u8; 5000]).unwrap();
+        std::fs::write(&dst, b"previous").unwrap();
+        let mut calls = 0;
+        let result = encrypt_stream_inner(&src, &dst, &key, &[1u8; SALT_LEN], 1024, &mut |_, _| {
+            calls += 1;
+            calls < 2
+        });
+        assert!(matches!(result, Err(CryptoError::Cancelled)));
+        assert_eq!(std::fs::read(&dst).unwrap(), b"previous");
+        assert_eq!(dir.entries(), ["big.bin", "big.cbenc"]);
     }
 }

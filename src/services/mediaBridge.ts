@@ -6,6 +6,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type { PhotoAdjustments, VideoConvertOptions } from '../types';
 import { logWarn } from '../utils/logger';
+import { withJob } from './jobBridge';
 
 export interface PhotoRenderResult {
   imageBase64: string;
@@ -186,12 +187,14 @@ export function photoResultToBlobUrl(result: PhotoRenderResult): string {
  */
 export async function trimAndTranscode(
   opts: TrimTranscodeOptions,
-  onProgress?: (pct: number) => void
+  onProgress?: (pct: number) => void,
+  /** Aborting stops ffmpeg (desktop app only); the promise then rejects with the message "Cancelled". */
+  signal?: AbortSignal,
 ): Promise<TrimTranscodeResult> {
   onProgress?.(5);
 
   if (isTauri()) {
-    return trimWithFfmpeg(opts, onProgress);
+    return trimWithFfmpeg(opts, onProgress, signal);
   }
   return trimWithMediaRecorder(opts, onProgress);
 }
@@ -206,7 +209,8 @@ export async function discardTempOutput(path: string | null | undefined): Promis
 
 async function trimWithFfmpeg(
   opts: TrimTranscodeOptions,
-  onProgress?: (pct: number) => void
+  onProgress?: (pct: number) => void,
+  signal?: AbortSignal,
 ): Promise<TrimTranscodeResult> {
   onProgress?.(10);
   // A local file is read where it is. Anything else is copied into the app's temp folder first.
@@ -233,19 +237,25 @@ async function trimWithFfmpeg(
   onProgress?.(40);
   let keepOutput = false;
   try {
-    const result = (await invoke('trim_video_stream', {
-      req: {
-        inputPath,
-        outputPath: stub,
-        startSeconds: opts.startSeconds,
-        endSeconds: opts.endSeconds,
-        targetFormat: opts.format,
-        targetResolution: opts.resolution,
-        includeAudio: opts.includeAudio,
-        fps: opts.fps,
-        quality: opts.quality,
-      },
-    })) as MediaProcessResult;
+    // ffmpeg's own progress fills the 40 to 80 percent stretch of the bar.
+    const result = await withJob(
+      jobId =>
+        invoke('trim_video_stream', {
+          req: {
+            inputPath,
+            outputPath: stub,
+            startSeconds: opts.startSeconds,
+            endSeconds: opts.endSeconds,
+            targetFormat: opts.format,
+            targetResolution: opts.resolution,
+            includeAudio: opts.includeAudio,
+            fps: opts.fps,
+            quality: opts.quality,
+            jobId,
+          },
+        }) as Promise<MediaProcessResult>,
+      { onProgress: percent => onProgress?.(Math.round(40 + percent * 0.4)), signal },
+    );
 
     onProgress?.(80);
     const outB64 = (await invoke('media_read_temp', {
