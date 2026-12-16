@@ -109,6 +109,8 @@ pub struct Policy {
     max_request_body: usize,
     max_response_body: usize,
     total_timeout: Duration,
+    /// JSON calls use the shorter per-destination timeouts. Upload chunks and downloads keep `total_timeout`.
+    per_destination_timeouts: bool,
 }
 
 impl Policy {
@@ -120,6 +122,7 @@ impl Policy {
             max_request_body: MAX_REQUEST_BODY_BYTES,
             max_response_body: MAX_RESPONSE_BODY_BYTES,
             total_timeout: TOTAL_TIMEOUT,
+            per_destination_timeouts: true,
         }
     }
 }
@@ -366,7 +369,11 @@ async fn start(
     }
     let url = reqwest::Url::parse(&out.url).map_err(|_| "Invalid URL".to_string())?;
     let destination = classify(&url, approved, policy)?;
-    let timeout = policy.total_timeout.min(destination_timeout(&destination));
+    let timeout = if policy.per_destination_timeouts {
+        policy.total_timeout.min(destination_timeout(&destination))
+    } else {
+        policy.total_timeout
+    };
 
     let redirect_from = destination.clone();
     let redirect_policy = policy.clone();
@@ -516,12 +523,12 @@ pub async fn send_outgoing(
 impl Policy {
     /// For one upload chunk: bigger bodies and more time than a JSON call.
     pub fn for_chunk() -> Self {
-        Self { total_timeout: Duration::from_secs(300), ..Self::production() }
+        Self { total_timeout: Duration::from_secs(300), per_destination_timeouts: false, ..Self::production() }
     }
 
     /// For a streamed download: the body goes to disk, so only the connection is time-limited here.
     pub fn for_download() -> Self {
-        Self { total_timeout: Duration::from_secs(6 * 60 * 60), ..Self::production() }
+        Self { total_timeout: Duration::from_secs(6 * 60 * 60), per_destination_timeouts: false, ..Self::production() }
     }
 }
 
@@ -540,7 +547,7 @@ pub async fn execute_for_account(
         let response = send_for_account(app, approved, out, &account_id, policy).await?;
         read_capped(response, policy).await
     };
-    tokio::time::timeout(timeout, fut)
+    tokio::time::timeout(policy.total_timeout, fut)
         .await
         .map_err(|_| "Request timed out".to_string())?
 }
@@ -714,6 +721,14 @@ mod tests {
         // A shorter policy cap (tests, future callers) always wins over the destination default.
         let short = Duration::from_millis(600);
         assert_eq!(short.min(destination_timeout(&Destination::Provider)), short);
+    }
+
+    #[test]
+    fn upload_chunks_and_downloads_keep_their_long_timeouts() {
+        assert!(!Policy::for_chunk().per_destination_timeouts);
+        assert!(!Policy::for_download().per_destination_timeouts);
+        assert!(Policy::for_chunk().total_timeout > APPROVED_HOST_TIMEOUT);
+        assert!(Policy::production().per_destination_timeouts);
     }
 
     #[test]
@@ -1003,6 +1018,7 @@ mod tests {
             max_request_body: 1024,
             max_response_body: 1024,
             total_timeout: Duration::from_millis(600),
+            per_destination_timeouts: true,
         }
     }
 
