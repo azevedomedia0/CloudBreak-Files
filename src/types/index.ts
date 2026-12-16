@@ -15,6 +15,8 @@ export interface CloudAccount {
   liveConnected?: boolean;
   /** Provider API / WebDAV endpoint used for live sync. */
   endpoint?: string;
+  /** The saved sign-in can no longer be refreshed. The user has to sign in again. */
+  needsReconnect?: boolean;
 }
 
 /** File kinds, plus toolbar presets (`files` = all items grouped by local folder). */

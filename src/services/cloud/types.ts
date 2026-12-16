@@ -7,11 +7,22 @@ export type CloudProviderKind =
   | 'MEGA Drive'
   | 'Nextcloud';
 
+/** How an account signs in. `oauth` accounts keep their tokens in the OS keychain; the webview never sees them. */
+export type CloudAuthKind = 'oauth' | 'token' | 'password';
+
 export interface ProviderCredentials {
   accountId: CloudProviderId;
   provider: CloudProviderKind;
-  /** OAuth / API bearer token (Drive, Dropbox, OneDrive). */
+  authKind?: CloudAuthKind;
+  /**
+   * Bearer token pasted by the user (Drive, Dropbox, OneDrive). Only present while it is being
+   * entered; saved accounts come back from the keychain without secrets (`hasSecret`).
+   */
   accessToken?: string;
+  /** True when the keychain holds a token or password for this account. */
+  hasSecret?: boolean;
+  /** Refreshing the saved sign-in failed for good; the user must sign in again. */
+  needsReconnect?: boolean;
   /** Nextcloud / MEGA username or email. */
   username?: string;
   /** Nextcloud app password or MEGA password. */
@@ -23,6 +34,8 @@ export interface ProviderCredentials {
 
 export interface RemoteEntry {
   id: string;
+  /** The provider's own id (Drive file id, Dropbox id, OneDrive item id, or the WebDAV path). */
+  remoteId?: string;
   name: string;
   path: string;
   isFolder: boolean;
@@ -50,6 +63,8 @@ export interface CloudHttpRequest {
   url: string;
   headers?: Record<string, string>;
   body?: string;
+  /** Attach this saved account's credentials in Rust (OAuth tokens are refreshed there). */
+  accountId?: string;
 }
 
 export interface CloudHttpResponse {
@@ -106,4 +121,16 @@ export function defaultEndpoint(provider: CloudProviderKind): string {
     case 'Nextcloud':
       return 'https://cloud.example.org/remote.php/dav/files/USERNAME';
   }
+}
+
+/** Thrown when the saved sign-in can no longer be used and the user has to sign in again. */
+export class NeedsReconnectError extends Error {
+  constructor(message = 'Sign-in expired. Reconnect this account.') {
+    super(message);
+    this.name = 'NeedsReconnectError';
+  }
+}
+
+export function isNeedsReconnect(err: unknown): err is NeedsReconnectError {
+  return err instanceof NeedsReconnectError;
 }

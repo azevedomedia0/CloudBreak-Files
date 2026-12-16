@@ -1,4 +1,4 @@
-import { cloudJson } from '../http';
+import { cloudJson, withAuth } from '../http';
 import { ProviderAccountInfo, ProviderCredentials, ProviderSyncResult, RemoteEntry } from '../types';
 
 interface GraphDrive {
@@ -23,10 +23,8 @@ interface GraphList {
   '@odata.nextLink'?: string;
 }
 
-function requireToken(creds: ProviderCredentials): string {
-  const token = creds.accessToken?.trim();
-  if (!token) throw new Error('OneDrive (Microsoft Graph) access token is required');
-  return token;
+function requireSignIn(creds: ProviderCredentials): void {
+  if (!creds.accessToken?.trim() && !creds.hasSecret) throw new Error('Sign in to OneDrive first');
 }
 
 function graphBase(creds: ProviderCredentials): string {
@@ -34,12 +32,11 @@ function graphBase(creds: ProviderCredentials): string {
 }
 
 export async function testOneDrive(creds: ProviderCredentials): Promise<ProviderAccountInfo> {
-  const token = requireToken(creds);
-  const drive = await cloudJson<GraphDrive>({
+  requireSignIn(creds);
+  const drive = await cloudJson<GraphDrive>(withAuth(creds, {
     method: 'GET',
     url: `${graphBase(creds)}/me/drive`,
-    headers: { Authorization: `Bearer ${token}` },
-  });
+  }));
   return {
     email: drive.owner?.user?.email || 'unknown@onedrive',
     displayName: drive.owner?.user?.displayName,
@@ -49,18 +46,17 @@ export async function testOneDrive(creds: ProviderCredentials): Promise<Provider
 }
 
 export async function syncOneDrive(creds: ProviderCredentials): Promise<ProviderSyncResult> {
-  const token = requireToken(creds);
+  requireSignIn(creds);
   const account = await testOneDrive(creds);
   const entries: RemoteEntry[] = [];
   let url: string | undefined =
     `${graphBase(creds)}/me/drive/root/children?$top=100&$expand=thumbnails`;
 
   while (url && entries.length < 400) {
-    const page: GraphList = await cloudJson<GraphList>({
+    const page: GraphList = await cloudJson<GraphList>(withAuth(creds, {
       method: 'GET',
       url,
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    }));
 
     for (const item of page.value || []) {
       const isFolder = !!item.folder;

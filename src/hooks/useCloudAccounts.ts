@@ -1,6 +1,6 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import type { CloudAccount, CloudProviderId, FileItem, FolderItem } from '../types';
-import { cloudService, credentialStore } from '../services/cloud';
+import { cloudService, credentialStore, isNeedsReconnect } from '../services/cloud';
 import { buildCloudAccount } from '../utils/cloudAccount';
 import type { MountedCloudResult } from '../components/AddAccountModal';
 import type { CloudSyncPayload } from '../components/CloudProviderIntegrationModal';
@@ -106,7 +106,7 @@ export function useCloudAccounts({
         const credsList = credentialStore.list();
         // Show offline placeholders immediately so the sidebar fills without waiting on network.
         for (const creds of credsList) {
-          const account = buildCloudAccount(creds.provider, null, creds.endpoint);
+          const account = buildCloudAccount(creds.provider, null, creds.endpoint, { needsReconnect: creds.needsReconnect });
           setAccounts(prev => [...prev.filter(a => a.id !== account.id), account]);
         }
         const results = await Promise.allSettled(
@@ -118,6 +118,7 @@ export function useCloudAccounts({
         );
         if (cancelled) return;
         const failed: string[] = [];
+        const reconnect: string[] = [];
         for (let i = 0; i < results.length; i++) {
           const result = results[i];
           const creds = credsList[i];
@@ -126,10 +127,15 @@ export function useCloudAccounts({
             const account = buildCloudAccount(creds.provider, synced.info, creds.endpoint);
             setAccounts(prev => [...prev.filter(a => a.id !== account.id), account]);
             applyCloudLibrary(account.id, synced.library);
+          } else if (isNeedsReconnect(result.reason)) {
+            const account = buildCloudAccount(creds.provider, null, creds.endpoint, { needsReconnect: true });
+            setAccounts(prev => [...prev.filter(a => a.id !== account.id), account]);
+            reconnect.push(account.name);
           } else {
             failed.push(buildCloudAccount(creds.provider, null, creds.endpoint).name);
           }
         }
+        if (reconnect.length) showToast(`${reconnect.join(', ')} needs to be reconnected. Open its settings to sign in again.`);
         if (failed.length) showToast(`Could not reach ${failed.join(', ')}. Shown as offline.`);
       })();
     }, 400);

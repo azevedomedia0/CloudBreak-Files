@@ -1,6 +1,7 @@
 pub mod blocking;
 pub mod cloud_http;
 pub mod crash_log;
+pub mod cloud_oauth;
 pub mod commands;
 pub mod credentials_store;
 pub mod crypto;
@@ -45,6 +46,7 @@ pub fn run() {
         .manage(TerminalState::default())
         .manage(cloud_http::CloudHosts::default())
         .manage(LocalRoots::default())
+        .manage(cloud_oauth::OAuthState::default())
         .setup(|app| {
             crash_log::install(app.handle());
             local_fs::restore_roots(app.handle(), &app.state::<LocalRoots>());
@@ -96,6 +98,9 @@ pub fn run() {
             commands::media_cleanup_temp,
             cloud_http::cloud_http,
             cloud_http::cloud_approve_host,
+            cloud_oauth::cloud_oauth_providers,
+            cloud_oauth::cloud_oauth_connect,
+            cloud_oauth::cloud_oauth_cancel,
             credentials_store::credentials_list,
             credentials_store::credentials_get,
             credentials_store::credentials_save,

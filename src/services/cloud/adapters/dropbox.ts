@@ -1,4 +1,4 @@
-import { cloudJson } from '../http';
+import { cloudJson, withAuth } from '../http';
 import { ProviderAccountInfo, ProviderCredentials, ProviderSyncResult, RemoteEntry } from '../types';
 
 interface DropboxAccount {
@@ -27,10 +27,8 @@ interface DropboxList {
   has_more?: boolean;
 }
 
-function requireToken(creds: ProviderCredentials): string {
-  const token = creds.accessToken?.trim();
-  if (!token) throw new Error('Dropbox access token is required');
-  return token;
+function requireSignIn(creds: ProviderCredentials): void {
+  if (!creds.accessToken?.trim() && !creds.hasSecret) throw new Error('Sign in to Dropbox first');
 }
 
 function apiBase(creds: ProviderCredentials): string {
@@ -38,23 +36,20 @@ function apiBase(creds: ProviderCredentials): string {
 }
 
 export async function testDropbox(creds: ProviderCredentials): Promise<ProviderAccountInfo> {
-  const token = requireToken(creds);
-  const headers = {
-    Authorization: `Bearer ${token}`,
-    'Content-Type': 'application/json',
-  };
-  const account = await cloudJson<DropboxAccount>({
+  requireSignIn(creds);
+  const headers = { 'Content-Type': 'application/json' };
+  const account = await cloudJson<DropboxAccount>(withAuth(creds, {
     method: 'POST',
     url: `${apiBase(creds)}/users/get_current_account`,
     headers,
     body: 'null',
-  });
-  const space = await cloudJson<DropboxSpace>({
+  }));
+  const space = await cloudJson<DropboxSpace>(withAuth(creds, {
     method: 'POST',
     url: `${apiBase(creds)}/users/get_space_usage`,
     headers,
     body: 'null',
-  });
+  }));
   return {
     email: account.email || 'unknown@dropbox',
     displayName: account.name?.display_name,
@@ -64,20 +59,17 @@ export async function testDropbox(creds: ProviderCredentials): Promise<ProviderA
 }
 
 export async function syncDropbox(creds: ProviderCredentials): Promise<ProviderSyncResult> {
-  const token = requireToken(creds);
+  requireSignIn(creds);
   const account = await testDropbox(creds);
-  const headers = {
-    Authorization: `Bearer ${token}`,
-    'Content-Type': 'application/json',
-  };
+  const headers = { 'Content-Type': 'application/json' };
   const entries: RemoteEntry[] = [];
 
-  let list = await cloudJson<DropboxList>({
+  let list = await cloudJson<DropboxList>(withAuth(creds, {
     method: 'POST',
     url: `${apiBase(creds)}/files/list_folder`,
     headers,
     body: JSON.stringify({ path: '', recursive: true, limit: 200 }),
-  });
+  }));
 
   const ingest = (batch: DropboxEntry[] | undefined) => {
     for (const item of batch || []) {
@@ -97,12 +89,12 @@ export async function syncDropbox(creds: ProviderCredentials): Promise<ProviderS
 
   ingest(list.entries);
   while (list.has_more && list.cursor && entries.length < 400) {
-    list = await cloudJson<DropboxList>({
+    list = await cloudJson<DropboxList>(withAuth(creds, {
       method: 'POST',
       url: `${apiBase(creds)}/files/list_folder/continue`,
       headers,
       body: JSON.stringify({ cursor: list.cursor }),
-    });
+    }));
     ingest(list.entries);
   }
 

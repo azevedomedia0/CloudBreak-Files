@@ -1,4 +1,4 @@
-import { cloudJson, cloudRequest } from '../http';
+import { cloudJson, cloudRequest, withAuth } from '../http';
 import { ProviderAccountInfo, ProviderCredentials, ProviderSyncResult, RemoteEntry } from '../types';
 
 interface DriveAbout {
@@ -22,10 +22,8 @@ interface DriveList {
   nextPageToken?: string;
 }
 
-function requireToken(creds: ProviderCredentials): string {
-  const token = creds.accessToken?.trim();
-  if (!token) throw new Error('Google Drive access token is required');
-  return token;
+function requireSignIn(creds: ProviderCredentials): void {
+  if (!creds.accessToken?.trim() && !creds.hasSecret) throw new Error('Sign in to Google Drive first');
 }
 
 function base(creds: ProviderCredentials): string {
@@ -33,12 +31,11 @@ function base(creds: ProviderCredentials): string {
 }
 
 export async function testGoogleDrive(creds: ProviderCredentials): Promise<ProviderAccountInfo> {
-  const token = requireToken(creds);
-  const about = await cloudJson<DriveAbout>({
+  requireSignIn(creds);
+  const about = await cloudJson<DriveAbout>(withAuth(creds, {
     method: 'GET',
     url: `${base(creds)}/about?fields=user,storageQuota`,
-    headers: { Authorization: `Bearer ${token}` },
-  });
+  }));
   return {
     email: about.user?.emailAddress || 'unknown@drive',
     displayName: about.user?.displayName,
@@ -48,7 +45,7 @@ export async function testGoogleDrive(creds: ProviderCredentials): Promise<Provi
 }
 
 export async function syncGoogleDrive(creds: ProviderCredentials): Promise<ProviderSyncResult> {
-  const token = requireToken(creds);
+  requireSignIn(creds);
   const account = await testGoogleDrive(creds);
   const entries: RemoteEntry[] = [];
   let pageToken: string | undefined;
@@ -63,11 +60,10 @@ export async function syncGoogleDrive(creds: ProviderCredentials): Promise<Provi
     });
     if (pageToken) params.set('pageToken', pageToken);
 
-    const page = await cloudJson<DriveList>({
+    const page = await cloudJson<DriveList>(withAuth(creds, {
       method: 'GET',
       url: `${base(creds)}/files?${params}`,
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    }));
 
     for (const file of page.files || []) {
       const isFolder = file.mimeType === 'application/vnd.google-apps.folder';
@@ -87,11 +83,10 @@ export async function syncGoogleDrive(creds: ProviderCredentials): Promise<Provi
   } while (pageToken && entries.length < 400);
 
   // Touch token once more so failed auth surfaces even on empty drives.
-  await cloudRequest({
+  await cloudRequest(withAuth(creds, {
     method: 'GET',
     url: `${base(creds)}/about?fields=user`,
-    headers: { Authorization: `Bearer ${token}` },
-  });
+  }));
 
   return { account, entries };
 }

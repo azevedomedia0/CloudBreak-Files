@@ -71,14 +71,36 @@ fn save_index(ids: &[String]) -> Result<(), String> {
     write_secret(INDEX_ACCOUNT, &raw)
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 /// Same shape as the TypeScript `ProviderCredentials` type (camelCase).
+///
+/// OAuth accounts keep their access and refresh tokens here only. `redacted()` is what JS sees.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderCredentials {
     pub account_id: String,
     pub provider: String,
+    /// `oauth` (refresh token held here), `token` (pasted bearer token) or `password` (Nextcloud app password).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub access_token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_token: Option<String>,
+    /// Unix seconds at which `access_token` stops being valid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    /// Set when refreshing failed for good (revoked or expired grant). The user must sign in again.
+    #[serde(default)]
+    pub needs_reconnect: bool,
+    /// Only set on the redacted copy sent to the webview.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub has_secret: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub username: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -86,6 +108,86 @@ pub struct ProviderCredentials {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub endpoint: Option<String>,
     pub updated_at: String,
+}
+
+impl ProviderCredentials {
+    /// The copy handed to the webview: no access token, refresh token or password.
+    /// `has_secret` says whether the keychain holds one, without revealing it.
+    pub fn redacted(&self) -> ProviderCredentials {
+        let mut out = self.clone();
+        out.access_token = None;
+        out.refresh_token = None;
+        out.password = None;
+        out.has_secret = self.holds_secret();
+        out
+    }
+
+    pub fn holds_secret(&self) -> bool {
+        self.access_token.is_some() || self.refresh_token.is_some() || self.password.is_some()
+    }
+
+    /// Combine what the webview saved with what is already stored.
+    ///
+    /// The webview never holds secrets for saved accounts, so a save that carries none keeps
+    /// the stored ones (same provider only). A save with a fresh secret replaces them all.
+    pub fn merged_with_existing(mut self, existing: Option<&ProviderCredentials>) -> ProviderCredentials {
+        let Some(old) = existing.filter(|old| old.provider == self.provider) else {
+            return self;
+        };
+        let fresh_secret = self.access_token.is_some() || self.password.is_some() || self.refresh_token.is_some();
+        if fresh_secret {
+            if self.refresh_token.is_none() {
+                self.expires_at = None;
+                self.client_id = None;
+            }
+            self.needs_reconnect = false;
+            return self;
+        }
+        self.access_token = old.access_token.clone();
+        self.refresh_token = old.refresh_token.clone();
+        self.expires_at = old.expires_at;
+        self.password = old.password.clone();
+        if self.client_id.is_none() {
+            self.client_id = old.client_id.clone();
+        }
+        if self.auth_kind.is_none() {
+            self.auth_kind = old.auth_kind.clone();
+        }
+        self.needs_reconnect = old.needs_reconnect;
+        self
+    }
+}
+
+/// Load full credentials (with secrets). Rust-side only; blocks on the keychain.
+pub(crate) fn load_credentials(account_id: &str) -> Result<Option<ProviderCredentials>, String> {
+    match read_secret(&cred_account(account_id))? {
+        None => Ok(None),
+        Some(raw) => {
+            let creds: ProviderCredentials =
+                serde_json::from_str(&raw).map_err(|e| format!("Corrupt credentials: {e}"))?;
+            Ok(Some(creds))
+        }
+    }
+}
+
+/// Store full credentials (with secrets). Rust-side only; blocks on the keychain.
+pub(crate) fn store_credentials(creds: &ProviderCredentials) -> Result<(), String> {
+    let _guard = keychain_guard();
+    if creds.account_id.trim().is_empty() {
+        return Err("accountId is required".into());
+    }
+    // Reject unexpected large blobs (tokens shouldn't be megabytes).
+    let raw = serde_json::to_string(creds).map_err(|e| e.to_string())?;
+    if raw.len() > 64 * 1024 {
+        return Err("Credential payload is too large for the keychain".into());
+    }
+    write_secret(&cred_account(&creds.account_id), &raw)?;
+    let mut ids = load_index()?;
+    if !ids.iter().any(|id| id == &creds.account_id) {
+        ids.push(creds.account_id.clone());
+        save_index(&ids)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn credentials_list_blocking() -> Result<Vec<ProviderCredentials>, String> {
@@ -113,33 +215,14 @@ pub(crate) fn credentials_list_blocking() -> Result<Vec<ProviderCredentials>, St
 }
 
 fn credentials_get_blocking(account_id: String) -> Result<Option<ProviderCredentials>, String> {
-    match read_secret(&cred_account(&account_id))? {
-        None => Ok(None),
-        Some(raw) => {
-            let creds: ProviderCredentials =
-                serde_json::from_str(&raw).map_err(|e| format!("Corrupt credentials: {e}"))?;
-            Ok(Some(creds))
-        }
-    }
+    Ok(load_credentials(&account_id)?.map(|creds| creds.redacted()))
 }
 
 fn credentials_save_blocking(creds: ProviderCredentials) -> Result<(), String> {
-    let _guard = keychain_guard();
-    if creds.account_id.trim().is_empty() {
-        return Err("accountId is required".into());
-    }
-    // Reject unexpected large blobs (tokens shouldn't be megabytes).
-    let raw = serde_json::to_string(&creds).map_err(|e| e.to_string())?;
-    if raw.len() > 64 * 1024 {
-        return Err("Credential payload is too large for the keychain".into());
-    }
-    write_secret(&cred_account(&creds.account_id), &raw)?;
-    let mut ids = load_index()?;
-    if !ids.iter().any(|id| id == &creds.account_id) {
-        ids.push(creds.account_id.clone());
-        save_index(&ids)?;
-    }
-    Ok(())
+    let existing = load_credentials(&creds.account_id).ok().flatten();
+    let mut next = creds.merged_with_existing(existing.as_ref());
+    next.has_secret = false;
+    store_credentials(&next)
 }
 
 fn credentials_remove_blocking(account_id: String) -> Result<(), String> {
@@ -187,7 +270,7 @@ fn credentials_import_map_blocking(map: Value) -> Result<u32, String> {
 
 #[tauri::command]
 pub async fn credentials_list() -> Result<Vec<ProviderCredentials>, String> {
-    blocking::run(credentials_list_blocking).await
+    blocking::run(|| Ok(credentials_list_blocking()?.iter().map(ProviderCredentials::redacted).collect())).await
 }
 
 #[tauri::command]
@@ -218,4 +301,77 @@ pub async fn credentials_keychain_available() -> Result<bool, String> {
 #[tauri::command]
 pub async fn credentials_import_map(map: Value) -> Result<u32, String> {
     blocking::run(move || credentials_import_map_blocking(map)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn oauth_creds() -> ProviderCredentials {
+        ProviderCredentials {
+            account_id: "gdrive".into(),
+            provider: "Google Drive".into(),
+            auth_kind: Some("oauth".into()),
+            access_token: Some("at".into()),
+            refresh_token: Some("rt".into()),
+            expires_at: Some(1_000),
+            client_id: Some("cid".into()),
+            needs_reconnect: false,
+            has_secret: false,
+            username: None,
+            password: None,
+            endpoint: Some("https://www.googleapis.com/drive/v3".into()),
+            updated_at: "2026-01-01T00:00:00Z".into(),
+        }
+    }
+
+    #[test]
+    fn redacted_copy_has_no_secrets() {
+        let red = oauth_creds().redacted();
+        assert!(red.access_token.is_none() && red.refresh_token.is_none() && red.password.is_none());
+        assert!(red.has_secret);
+        let json = serde_json::to_string(&red).unwrap();
+        assert!(!json.contains("\"at\"") && !json.contains("\"rt\""));
+        assert!(json.contains("\"hasSecret\":true"));
+    }
+
+    #[test]
+    fn save_without_secret_keeps_stored_tokens() {
+        let old = oauth_creds();
+        let mut incoming = old.redacted();
+        incoming.endpoint = Some("https://example.invalid".into());
+        let merged = incoming.merged_with_existing(Some(&old));
+        assert_eq!(merged.refresh_token.as_deref(), Some("rt"));
+        assert_eq!(merged.access_token.as_deref(), Some("at"));
+        assert_eq!(merged.expires_at, Some(1_000));
+        assert_eq!(merged.endpoint.as_deref(), Some("https://example.invalid"));
+    }
+
+    #[test]
+    fn save_with_fresh_secret_replaces_oauth_state() {
+        let old = oauth_creds();
+        let mut incoming = old.redacted();
+        incoming.auth_kind = Some("token".into());
+        incoming.access_token = Some("pasted".into());
+        let merged = incoming.merged_with_existing(Some(&old));
+        assert_eq!(merged.access_token.as_deref(), Some("pasted"));
+        assert!(merged.refresh_token.is_none());
+        assert!(merged.expires_at.is_none());
+    }
+
+    #[test]
+    fn secrets_are_not_carried_across_providers() {
+        let old = oauth_creds();
+        let mut incoming = old.redacted();
+        incoming.provider = "Dropbox".into();
+        let merged = incoming.merged_with_existing(Some(&old));
+        assert!(merged.refresh_token.is_none() && merged.access_token.is_none());
+    }
+
+    #[test]
+    fn old_entries_without_new_fields_still_load() {
+        let raw = r#"{"accountId":"gdrive","provider":"Google Drive","accessToken":"t","updatedAt":"x"}"#;
+        let creds: ProviderCredentials = serde_json::from_str(raw).unwrap();
+        assert!(creds.auth_kind.is_none() && !creds.needs_reconnect);
+    }
 }

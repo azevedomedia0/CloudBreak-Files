@@ -1,12 +1,16 @@
-import React, { useMemo, useState } from 'react';
-import { X, Cloud, Loader2, KeyRound, Link2, User } from '@/src/icons';
+import React, { useEffect, useMemo, useState } from 'react';
+import { X, Cloud, Loader2, KeyRound, Link2, User, ExternalLink } from '@/src/icons';
 import { CloudAccount, FileItem, FolderItem } from '../types';
 import { PROVIDER_LOGOS } from '../assets/providerLogos';
 import {
   accountIdForProvider,
   cloudService,
   CloudProviderKind,
+  cloudOAuth,
+  credentialStore,
   defaultEndpoint,
+  OAuthProviderStatus,
+  supportsOAuth,
 } from '../services/cloud';
 import { AccessTokenGuide, isTokenProvider } from './cloud/AccessTokenGuide';
 import { buildCloudAccount } from '../utils/cloudAccount';
@@ -26,9 +30,9 @@ interface AddAccountModalProps {
 }
 
 const PROVIDERS: { name: CloudProviderKind; desc: string; auth: 'token' | 'webdav' | 'mega' }[] = [
-  { name: 'Google Drive', desc: 'OAuth access token (Drive scope)', auth: 'token' },
-  { name: 'Dropbox', desc: 'OAuth access token', auth: 'token' },
-  { name: 'OneDrive', desc: 'Microsoft Graph access token', auth: 'token' },
+  { name: 'Google Drive', desc: 'Sign in with Google', auth: 'token' },
+  { name: 'Dropbox', desc: 'Sign in with Dropbox', auth: 'token' },
+  { name: 'OneDrive', desc: 'Sign in with Microsoft', auth: 'token' },
   { name: 'MEGA Drive', desc: 'Email + password (prelogin)', auth: 'mega' },
   { name: 'Nextcloud', desc: 'WebDAV URL + app password', auth: 'webdav' },
 ];
@@ -46,16 +50,55 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [oauthStatus, setOauthStatus] = useState<OAuthProviderStatus[]>([]);
+  const [signingIn, setSigningIn] = useState(false);
+  const [showTokenForm, setShowTokenForm] = useState(false);
+
   const meta = useMemo(() => PROVIDERS.find(p => p.name === provider)!, [provider]);
 
   const { dialogProps, titleId } = useDialogA11y({ onClose, active: isOpen });
 
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    void cloudOAuth.providers().then(list => {
+      if (!cancelled) setOauthStatus(list);
+    });
+    return () => { cancelled = true; };
+  }, [isOpen]);
+
   if (!isOpen) return null;
+
+  const oauthInfo = oauthStatus.find(p => p.provider === provider);
+  const oauthReady = meta.auth === 'token' && supportsOAuth(provider) && cloudOAuth.available() && Boolean(oauthInfo?.configured);
+  const oauthMissing = meta.auth === 'token' && supportsOAuth(provider) && cloudOAuth.available() && oauthInfo && !oauthInfo.configured;
+  const tokenFormVisible = meta.auth === 'token' && (!oauthReady || showTokenForm);
 
   const selectProvider = (name: CloudProviderKind) => {
     setProvider(name);
     setEndpoint(defaultEndpoint(name));
     setError(null);
+    setShowTokenForm(false);
+  };
+
+  const handleOAuthSignIn = async () => {
+    setSigningIn(true);
+    setError(null);
+    try {
+      const { accountId, info, library } = await cloudService.signInWithOAuth(provider);
+      const saved = credentialStore.get(accountId);
+      const account = buildCloudAccount(provider, info, saved?.endpoint);
+      onAddAccount({ account, folders: library.folders, files: library.files });
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleCancelSignIn = () => {
+    void cloudOAuth.cancel();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -145,7 +188,47 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
             </div>
           </div>
 
-          {(meta.auth === 'token') && (
+          {oauthReady && (
+            <div className="space-y-2.5 rounded-xl border border-sky-500/25 bg-sky-500/5 p-3.5">
+              <div className="text-xs font-semibold text-sky-300">Sign in with {provider}</div>
+              <p className="text-[11px] text-neutral-400 leading-relaxed">
+                Your browser opens the {provider} sign-in page. CloudBreak keeps the sign-in in your system keychain and renews it automatically, so the account stays connected.
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleOAuthSignIn()}
+                  disabled={signingIn || busy}
+                  className="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-neutral-950 font-bold disabled:opacity-60 flex items-center gap-2"
+                >
+                  {signingIn ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ExternalLink className="w-3.5 h-3.5" />}
+                  {signingIn ? 'Waiting for the browser…' : `Sign in with ${provider}`}
+                </button>
+                {signingIn && (
+                  <button type="button" onClick={handleCancelSignIn} className="px-3 py-2 rounded-lg bg-neutral-800 text-neutral-300 font-medium">
+                    Cancel
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTokenForm(v => !v)}
+                className="text-[10px] text-neutral-500 hover:text-neutral-300 underline underline-offset-2"
+              >
+                {showTokenForm ? 'Hide the access token option' : 'Use an access token instead (expires in about an hour)'}
+              </button>
+            </div>
+          )}
+
+          {oauthMissing && oauthInfo && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3.5 text-[11px] text-amber-100/90 leading-relaxed">
+              Browser sign-in for {provider} is not set up in this build. Set <span className="font-mono">{oauthInfo.envVar}</span> to your OAuth client ID
+              (register <span className="font-mono">{oauthInfo.redirectUriExample}</span> as the redirect URI) and restart. Steps are in
+              <span className="font-mono"> docs/cloud-accounts.md</span>. Until then you can paste an access token below.
+            </div>
+          )}
+
+          {tokenFormVisible && (
             <div className="space-y-2.5">
               <label className="block space-y-1.5">
                 <span className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider flex items-center gap-1.5">
@@ -160,6 +243,9 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
                   className="w-full px-3 py-2 rounded-lg bg-neutral-950 border border-neutral-800 text-neutral-100 font-mono text-[11px] focus:outline-none focus:border-cyan-500/50"
                 />
               </label>
+              <p className="text-[10px] text-amber-200/80">
+                A pasted token cannot be renewed. When it expires the account shows “reconnect”.
+              </p>
               {isTokenProvider(provider) && <AccessTokenGuide provider={provider} />}
             </div>
           )}
@@ -231,6 +317,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
             >
               Cancel
             </button>
+            {(meta.auth !== 'token' || tokenFormVisible) && (
             <button
               type="submit"
               disabled={busy}
@@ -239,6 +326,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = ({
               {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               {busy ? 'Connecting…' : 'Mount Account'}
             </button>
+            )}
           </div>
         </form>
       </div>

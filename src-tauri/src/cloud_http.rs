@@ -10,7 +10,15 @@
 //! - every redirect hop passes the same checks (a Nextcloud host may only redirect to itself).
 //!
 //! Request bodies, response bodies and total time are capped.
+//!
+//! A request that names an `accountId` also gets that account's saved credentials attached here.
+//! OAuth tokens are refreshed shortly before they expire and once more after a 401, so the web view
+//! never holds a token (see `cloud_oauth`). Byte transfers (`cloud_transfer`) reuse `start`, so they
+//! pass the same checks.
 
+use crate::cloud_oauth::fresh_credentials;
+use crate::credentials_store::ProviderCredentials;
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -42,17 +50,20 @@ const PROVIDER_API_SUFFIXES: &[&str] = &[
     "dropbox.com",
     "graph.microsoft.com",
     "login.microsoftonline.com",
-    "mega.co.nz",
-    "mega.nz",
-    "mega.io",
+    // OneDrive upload sessions hand out a pre-authenticated URL on one of these hosts, and the
+    // first request to it is a direct PUT, so they must be valid first hops.
+    "onedrive.com",
+    "sharepoint.com",
+    "1drv.com",
 ];
 
 /// Extra hosts a provider API may redirect to (download CDNs). Never valid as a first hop.
 const PROVIDER_REDIRECT_SUFFIXES: &[&str] = &[
     "googleusercontent.com",
     "dropboxusercontent.com",
-    "sharepoint.com",
-    "1drv.com",
+    "microsoftpersonalcontent.com",
+    "livefilestore.com",
+    "1drv.ms",
 ];
 
 /// Headers the web view may not set: they would break routing or smuggle requests.
@@ -76,6 +87,9 @@ pub struct CloudHttpRequest {
     #[serde(default)]
     pub headers: HashMap<String, String>,
     pub body: Option<String>,
+    /// Attach this saved account's credentials (OAuth tokens are refreshed in Rust).
+    #[serde(default, rename = "accountId")]
+    pub account_id: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -88,7 +102,7 @@ pub struct CloudHttpResponse {
 /// Limits and switches for one request. `Policy::production()` is what the command uses; tests
 /// loosen individual fields to talk to a local mock server.
 #[derive(Debug, Clone)]
-struct Policy {
+pub struct Policy {
     require_https: bool,
     allow_ip_literals: bool,
     block_private_addresses: bool,
@@ -98,7 +112,7 @@ struct Policy {
 }
 
 impl Policy {
-    fn production() -> Self {
+    pub fn production() -> Self {
         Self {
             require_https: true,
             allow_ip_literals: false,
@@ -131,6 +145,12 @@ fn host_matches_suffix(host: &str, suffix: &str) -> bool {
 
 fn is_provider_api_host(host: &str) -> bool {
     PROVIDER_API_SUFFIXES.iter().any(|s| host_matches_suffix(host, s))
+}
+
+/// True when `url` is an https URL on one of the provider API hosts. Used to check the sign-in page before the browser opens it.
+pub fn is_provider_api_url(url: &reqwest::Url) -> bool {
+    url.scheme() == "https"
+        && url.domain().is_some_and(|d| is_provider_api_host(&d.trim_end_matches('.').to_ascii_lowercase()))
 }
 
 fn is_provider_redirect_host(host: &str) -> bool {
@@ -286,7 +306,9 @@ fn build_method(method: &str) -> Result<reqwest::Method, String> {
         "PUT" => Ok(reqwest::Method::PUT),
         "PATCH" => Ok(reqwest::Method::PATCH),
         "DELETE" => Ok(reqwest::Method::DELETE),
-        "PROPFIND" => reqwest::Method::from_bytes(b"PROPFIND").map_err(|_| "Invalid PROPFIND method".to_string()),
+        webdav @ ("PROPFIND" | "MKCOL" | "MOVE") => {
+            reqwest::Method::from_bytes(webdav.as_bytes()).map_err(|_| "Invalid WebDAV method".to_string())
+        }
         other => Err(format!("Unsupported HTTP method: {other}")),
     }
 }
@@ -307,17 +329,42 @@ fn check_headers(headers: &HashMap<String, String>) -> Result<(), String> {
     Ok(())
 }
 
-async fn execute(
-    req: CloudHttpRequest,
+/// A request after the web view's input has been parsed: bytes for the body and an optional
+/// `Authorization` value that Rust (not the web view) chose.
+#[derive(Debug, Clone)]
+pub struct Outgoing {
+    pub method: String,
+    pub url: String,
+    pub headers: HashMap<String, String>,
+    pub body: Option<Vec<u8>>,
+    pub authorization: Option<String>,
+}
+
+impl From<CloudHttpRequest> for Outgoing {
+    fn from(req: CloudHttpRequest) -> Self {
+        Outgoing {
+            method: req.method,
+            url: req.url,
+            headers: req.headers,
+            body: req.body.map(String::into_bytes),
+            authorization: None,
+        }
+    }
+}
+
+/// Check and send one request. Returns once the response headers arrive; the body is still unread
+/// so callers can cap it (`read_capped`) or stream it to disk.
+async fn start(
+    out: &Outgoing,
     approved: &HashSet<String>,
     policy: &Policy,
-) -> Result<CloudHttpResponse, String> {
-    let method = build_method(&req.method)?;
-    check_headers(&req.headers)?;
-    if req.body.as_ref().is_some_and(|b| b.len() > policy.max_request_body) {
+) -> Result<reqwest::Response, String> {
+    let method = build_method(&out.method)?;
+    check_headers(&out.headers)?;
+    if out.body.as_ref().is_some_and(|b| b.len() > policy.max_request_body) {
         return Err("Request body is too large".into());
     }
-    let url = reqwest::Url::parse(&req.url).map_err(|_| "Invalid URL".to_string())?;
+    let url = reqwest::Url::parse(&out.url).map_err(|_| "Invalid URL".to_string())?;
     let destination = classify(&url, approved, policy)?;
     let timeout = policy.total_timeout.min(destination_timeout(&destination));
 
@@ -343,44 +390,141 @@ async fn execute(
     let client = builder.build().map_err(|e| format!("HTTP client error: {e}"))?;
 
     let mut request = client.request(method, url);
-    for (key, value) in &req.headers {
+    for (key, value) in &out.headers {
+        if out.authorization.is_some() && key.eq_ignore_ascii_case("authorization") {
+            continue;
+        }
         request = request.header(key, value);
     }
-    if let Some(body) = req.body {
-        request = request.body(body);
+    if let Some(value) = &out.authorization {
+        request = request.header("Authorization", value);
     }
+    if let Some(body) = &out.body {
+        request = request.body(body.clone());
+    }
+    request.send().await.map_err(|e| format!("Request failed: {}", error_chain(&e)))
+}
 
-    let fut = async {
-        let mut response = request.send().await.map_err(|e| format!("Request failed: {}", error_chain(&e)))?;
-        let status = response.status().as_u16();
-        let mut headers = HashMap::new();
-        for (key, value) in response.headers() {
-            if let Ok(v) = value.to_str() {
-                headers.insert(key.to_string(), v.to_string());
-            }
+pub fn response_headers(response: &reqwest::Response) -> HashMap<String, String> {
+    let mut headers = HashMap::new();
+    for (key, value) in response.headers() {
+        if let Ok(v) = value.to_str() {
+            headers.insert(key.to_string(), v.to_string());
         }
-        if response
-            .content_length()
-            .is_some_and(|len| len > policy.max_response_body as u64)
-        {
+    }
+    headers
+}
+
+/// Read a response body into text, refusing anything over the policy's size cap.
+async fn read_capped(mut response: reqwest::Response, policy: &Policy) -> Result<CloudHttpResponse, String> {
+    let status = response.status().as_u16();
+    let headers = response_headers(&response);
+    if response
+        .content_length()
+        .is_some_and(|len| len > policy.max_response_body as u64)
+    {
+        return Err("Response is too large".to_string());
+    }
+    let mut bytes: Vec<u8> = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| format!("Failed to read body: {e}"))?
+    {
+        if bytes.len() + chunk.len() > policy.max_response_body {
             return Err("Response is too large".to_string());
         }
-        let mut bytes: Vec<u8> = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|e| format!("Failed to read body: {e}"))?
-        {
-            if bytes.len() + chunk.len() > policy.max_response_body {
-                return Err("Response is too large".to_string());
-            }
-            bytes.extend_from_slice(&chunk);
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(CloudHttpResponse {
+        status,
+        body: String::from_utf8_lossy(&bytes).into_owned(),
+        headers,
+    })
+}
+
+async fn execute(
+    req: CloudHttpRequest,
+    approved: &HashSet<String>,
+    policy: &Policy,
+) -> Result<CloudHttpResponse, String> {
+    let out = Outgoing::from(req);
+    let fut = async {
+        let response = start(&out, approved, policy).await?;
+        read_capped(response, policy).await
+    };
+    tokio::time::timeout(policy.total_timeout, fut)
+        .await
+        .map_err(|_| "Request timed out".to_string())?
+}
+
+/// The `Authorization` value for saved credentials, or None when there is nothing to attach.
+pub fn authorization_value(creds: &ProviderCredentials) -> Option<String> {
+    let bearer = creds.access_token.as_deref().filter(|t| !t.trim().is_empty());
+    match creds.auth_kind.as_deref() {
+        Some("oauth") | Some("token") => bearer.map(|t| format!("Bearer {}", t.trim())),
+        Some("password") => basic_authorization(creds),
+        _ => bearer.map(|t| format!("Bearer {}", t.trim())).or_else(|| basic_authorization(creds)),
+    }
+}
+
+fn basic_authorization(creds: &ProviderCredentials) -> Option<String> {
+    let user = creds.username.as_deref()?.trim();
+    let pass = creds.password.as_deref().filter(|p| !p.trim().is_empty())?;
+    let raw = base64::engine::general_purpose::STANDARD.encode(format!("{user}:{}", pass.trim()));
+    Some(format!("Basic {raw}"))
+}
+
+/// Send a request for a saved account. Credentials are attached here; a 401 on an OAuth account
+/// triggers one token refresh and one retry. The caller reads (or streams) the body.
+pub async fn send_for_account(
+    app: &AppHandle,
+    approved: &HashSet<String>,
+    mut out: Outgoing,
+    account_id: &str,
+    policy: &Policy,
+) -> Result<reqwest::Response, String> {
+    let mut creds = fresh_credentials(app, account_id, None).await?;
+    let mut attempts = 0;
+    loop {
+        attempts += 1;
+        out.authorization = authorization_value(&creds);
+        let used_token = creds.access_token.clone();
+        let response = start(&out, approved, policy).await?;
+        if response.status().as_u16() == 401 && creds.auth_kind.as_deref() == Some("oauth") && attempts == 1 {
+            creds = fresh_credentials(app, account_id, used_token.as_deref()).await?;
+            continue;
         }
-        Ok(CloudHttpResponse {
-            status,
-            body: String::from_utf8_lossy(&bytes).into_owned(),
-            headers,
-        })
+        return Ok(response);
+    }
+}
+
+impl Policy {
+    /// For one upload chunk: bigger bodies and more time than a JSON call.
+    pub fn for_chunk() -> Self {
+        Self { total_timeout: Duration::from_secs(300), ..Self::production() }
+    }
+
+    /// For a streamed download: the body goes to disk, so only the connection is time-limited here.
+    pub fn for_download() -> Self {
+        Self { total_timeout: Duration::from_secs(6 * 60 * 60), ..Self::production() }
+    }
+}
+
+/// Send a request with an optional account and read the capped text body.
+pub async fn execute_for_account(
+    app: &AppHandle,
+    approved: &HashSet<String>,
+    req: CloudHttpRequest,
+    policy: &Policy,
+) -> Result<CloudHttpResponse, String> {
+    let Some(account_id) = req.account_id.clone() else {
+        return execute(req, approved, policy).await;
+    };
+    let out = Outgoing::from(req);
+    let fut = async {
+        let response = send_for_account(app, approved, out, &account_id, policy).await?;
+        read_capped(response, policy).await
     };
     tokio::time::timeout(timeout, fut)
         .await
@@ -467,7 +611,7 @@ impl CloudHosts {
         f(set, &file)
     }
 
-    fn snapshot(&self, app: &AppHandle) -> Result<HashSet<String>, String> {
+    pub fn snapshot(&self, app: &AppHandle) -> Result<HashSet<String>, String> {
         self.with_set(app, |set, _| Ok(set.clone()))
     }
 }
@@ -480,7 +624,7 @@ pub async fn cloud_http(
     req: CloudHttpRequest,
 ) -> Result<CloudHttpResponse, String> {
     let approved = hosts.snapshot(&app)?;
-    execute(req, &approved, &Policy::production()).await
+    execute_for_account(&app, &approved, req, &Policy::production()).await
 }
 
 /// Ask the user (in a native dialog the web view cannot click) before a Nextcloud server is
@@ -564,7 +708,10 @@ mod tests {
             "https://www.googleapis.com/drive/v3/files",
             "https://api.dropboxapi.com/2/files/list_folder",
             "https://graph.microsoft.com/v1.0/me/drive",
-            "https://g.api.mega.co.nz/cs?id=1",
+            "https://oauth2.googleapis.com/token",
+            "https://content.dropboxapi.com/2/files/upload",
+            "https://contoso-my.sharepoint.com/_api/v2.0/drives/x/items/y/uploadSession",
+            "https://api.onedrive.com/rup/abc",
             "https://login.microsoftonline.com/common/oauth2/v2.0/token",
         ] {
             assert_eq!(prod_classify(u, &[]), Ok(Destination::Provider), "{u}");
@@ -703,6 +850,89 @@ mod tests {
     }
 
     #[test]
+    fn mega_is_no_longer_an_allowed_provider_host() {
+        assert!(prod_classify("https://g.api.mega.co.nz/cs?id=1", &[]).is_err());
+    }
+
+    #[test]
+    fn upload_session_hosts_are_valid_first_hops_but_lookalikes_are_not() {
+        assert!(prod_classify("https://contoso.sharepoint.com/upload", &[]).is_ok());
+        assert!(prod_classify("https://evilsharepoint.com/upload", &[]).is_err());
+        assert!(prod_classify("https://sharepoint.com.evil.example/", &[]).is_err());
+    }
+
+    fn account_creds(kind: Option<&str>) -> ProviderCredentials {
+        ProviderCredentials {
+            account_id: "a".into(),
+            provider: "Nextcloud".into(),
+            auth_kind: kind.map(str::to_string),
+            access_token: Some(" tok ".into()),
+            refresh_token: None,
+            expires_at: None,
+            client_id: None,
+            needs_reconnect: false,
+            has_secret: false,
+            username: Some("ann".into()),
+            password: Some("pw".into()),
+            endpoint: None,
+            updated_at: "x".into(),
+        }
+    }
+
+    #[test]
+    fn authorization_follows_the_auth_kind() {
+        assert_eq!(authorization_value(&account_creds(Some("oauth"))).as_deref(), Some("Bearer tok"));
+        assert_eq!(authorization_value(&account_creds(Some("token"))).as_deref(), Some("Bearer tok"));
+        assert_eq!(authorization_value(&account_creds(Some("password"))).as_deref(), Some("Basic YW5uOnB3"));
+        assert_eq!(authorization_value(&account_creds(None)).as_deref(), Some("Bearer tok"));
+        let mut legacy_nextcloud = account_creds(None);
+        legacy_nextcloud.access_token = None;
+        assert_eq!(authorization_value(&legacy_nextcloud).as_deref(), Some("Basic YW5uOnB3"));
+        let mut empty = account_creds(Some("oauth"));
+        empty.access_token = None;
+        assert!(authorization_value(&empty).is_none());
+    }
+
+    #[test]
+    fn webdav_methods_pass_for_transfers() {
+        for m in ["MKCOL", "move", "PUT", "DELETE"] {
+            assert!(build_method(m).is_ok(), "{m}");
+        }
+        assert!(build_method("COPY").is_err());
+    }
+
+    #[tokio::test]
+    async fn rust_chosen_authorization_replaces_a_header_from_the_web_view() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 4096];
+            let n = sock.read(&mut buf).await.unwrap();
+            let text = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+            sock.write_all(&http_ok(b"ok")).await.unwrap();
+            sock.shutdown().await.ok();
+            text
+        });
+        let mut headers = HashMap::new();
+        headers.insert("Authorization".to_string(), "Bearer from-webview".to_string());
+        let out = Outgoing {
+            method: "GET".into(),
+            url: format!("http://{addr}/"),
+            headers,
+            body: None,
+            authorization: Some("Bearer from-keychain".into()),
+        };
+        let host = addr.ip().to_string();
+        let response = start(&out, &approved(&[&host]), &local_policy()).await.unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+        let text = seen.await.unwrap();
+        assert!(text.contains("bearer from-keychain"), "{text}");
+        assert!(!text.contains("from-webview"), "{text}");
+    }
+
+    #[test]
     fn only_known_methods_pass() {
         assert!(build_method("get").is_ok());
         assert!(build_method("PROPFIND").is_ok());
@@ -716,7 +946,13 @@ mod tests {
         let make = |provider: &str, endpoint: &str| ProviderCredentials {
             account_id: "a".into(),
             provider: provider.into(),
+            auth_kind: None,
             access_token: None,
+            refresh_token: None,
+            expires_at: None,
+            client_id: None,
+            needs_reconnect: false,
+            has_secret: false,
             username: None,
             password: None,
             endpoint: Some(endpoint.into()),
@@ -762,6 +998,7 @@ mod tests {
             url: url.into(),
             headers: HashMap::new(),
             body: None,
+            account_id: None,
         }
     }
 

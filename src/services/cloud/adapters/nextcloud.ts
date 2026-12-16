@@ -1,17 +1,14 @@
-import { cloudRequest, ensureCloudHostApproved } from '../http';
+import { cloudRequest, ensureCloudHostApproved, withAuth } from '../http';
 import { ProviderAccountInfo, ProviderCredentials, ProviderSyncResult, RemoteEntry } from '../types';
 
-function requireCreds(creds: ProviderCredentials): { user: string; pass: string; endpoint: string } {
+function requireCreds(creds: ProviderCredentials): { user: string; endpoint: string } {
   const user = creds.username?.trim();
-  const pass = creds.password?.trim();
   const endpoint = (creds.endpoint || '').trim().replace(/\/+$/, '');
-  if (!user || !pass) throw new Error('Nextcloud username and app password are required');
+  if (!user || (!creds.password?.trim() && !creds.hasSecret)) {
+    throw new Error('Nextcloud username and app password are required');
+  }
   if (!endpoint) throw new Error('Nextcloud WebDAV endpoint is required');
-  return { user, pass, endpoint };
-}
-
-function authHeader(user: string, pass: string): string {
-  return `Basic ${btoa(`${user}:${pass}`)}`;
+  return { user, endpoint };
 }
 
 function parsePropfind(xml: string, basePath: string): RemoteEntry[] {
@@ -52,13 +49,12 @@ function parsePropfind(xml: string, basePath: string): RemoteEntry[] {
 }
 
 export async function testNextcloud(creds: ProviderCredentials): Promise<ProviderAccountInfo> {
-  const { user, pass, endpoint } = requireCreds(creds);
+  const { user, endpoint } = requireCreds(creds);
   await ensureCloudHostApproved(endpoint);
-  const res = await cloudRequest({
+  const res = await cloudRequest(withAuth(creds, {
     method: 'PROPFIND',
     url: endpoint,
     headers: {
-      Authorization: authHeader(user, pass),
       Depth: '0',
       'Content-Type': 'application/xml; charset=utf-8',
     },
@@ -66,7 +62,7 @@ export async function testNextcloud(creds: ProviderCredentials): Promise<Provide
 <d:propfind xmlns:d="DAV:">
   <d:prop><d:displayname/></d:prop>
 </d:propfind>`,
-  });
+  }));
   if (res.status !== 207 && res.status !== 200) {
     throw new Error(`Nextcloud WebDAV auth failed (${res.status})`);
   }
@@ -79,14 +75,13 @@ export async function testNextcloud(creds: ProviderCredentials): Promise<Provide
 }
 
 export async function syncNextcloud(creds: ProviderCredentials): Promise<ProviderSyncResult> {
-  const { user, pass, endpoint } = requireCreds(creds);
+  const { endpoint } = requireCreds(creds);
   const account = await testNextcloud(creds);
   const urlPath = new URL(endpoint).pathname;
-  const res = await cloudRequest({
+  const res = await cloudRequest(withAuth(creds, {
     method: 'PROPFIND',
     url: endpoint,
     headers: {
-      Authorization: authHeader(user, pass),
       Depth: '1',
       'Content-Type': 'application/xml; charset=utf-8',
     },
@@ -100,7 +95,7 @@ export async function syncNextcloud(creds: ProviderCredentials): Promise<Provide
     <d:resourcetype/>
   </d:prop>
 </d:propfind>`,
-  });
+  }));
   if (res.status !== 207 && res.status !== 200) {
     throw new Error(`Nextcloud list failed (${res.status})`);
   }
