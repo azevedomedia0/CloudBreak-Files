@@ -18,6 +18,7 @@ import {
   savePreferences,
   saveProfile,
 } from '../utils/appPreferences';
+import { terminalEnabled, terminalSetEnabled } from '../services/terminalBridge';
 import { fullDiskAccessGranted, requestFullDiskAccess } from '../services/permissionsBridge';
 import { useDialogA11y } from '../a11y/useDialogA11y';
 
@@ -179,6 +180,8 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
   const [vaultBusy, setVaultBusy] = useState(false);
   const [fdaGranted, setFdaGranted] = useState<boolean | null>(null);
   const [fdaBusy, setFdaBusy] = useState(false);
+  const [terminalOn, setTerminalOn] = useState<boolean | null>(null);
+  const [terminalBusy, setTerminalBusy] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -192,8 +195,10 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
     setFdaBusy(false);
     if (isTauri()) {
       void fullDiskAccessGranted().then(setFdaGranted);
+      void terminalEnabled().then(setTerminalOn).catch(() => setTerminalOn(false));
     } else {
       setFdaGranted(null);
+      setTerminalOn(null);
     }
   }, [isOpen, userProfile, preferencesProp]);
 
@@ -587,6 +592,26 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                   <option value={0}>Never</option>
                 </select>
               </PrefRow>
+
+              {terminalOn !== null && (
+                <PrefRow
+                  title="System terminal (advanced)"
+                  description="A real shell that runs as you and can reach everything your account can. Off by default; turning it on asks for confirmation in a system dialog. New shells start in a folder you added."
+                >
+                  <Toggle
+                    on={terminalOn}
+                    accent="amber"
+                    onChange={() => {
+                      if (terminalBusy) return;
+                      setTerminalBusy(true);
+                      terminalSetEnabled(!terminalOn)
+                        .then(setTerminalOn)
+                        .catch(err => onShowToast?.(err instanceof Error ? err.message : String(err)))
+                        .finally(() => setTerminalBusy(false));
+                    }}
+                  />
+                </PrefRow>
+              )}
 
               <div className="p-3.5 rounded-xl bg-white/5 border border-white/5 flex items-start justify-between gap-3 opacity-80">
                 <div className="flex gap-2.5 min-w-0">

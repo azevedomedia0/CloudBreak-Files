@@ -38,6 +38,7 @@ pub fn run() {
         })
         .manage(P2pState::default())
         .manage(TerminalState::default())
+        .manage(cloud_http::CloudHosts::default())
         .manage(LocalRoots::default())
         .setup(|app| {
             local_fs::restore_roots(app.handle(), &app.state::<LocalRoots>());
@@ -114,6 +115,7 @@ pub fn run() {
             commands::media_read_temp,
             commands::media_cleanup_temp,
             cloud_http::cloud_http,
+            cloud_http::cloud_approve_host,
             credentials_store::credentials_list,
             credentials_store::credentials_get,
             credentials_store::credentials_save,
@@ -164,6 +166,8 @@ pub fn run() {
             p2p::commands::p2p_materialize_file,
             p2p::commands::p2p_fetch_manifest,
             tray::tray_refresh_status,
+            terminal::terminal_status,
+            terminal::terminal_set_enabled,
             terminal::terminal_create,
             terminal::terminal_write,
             terminal::terminal_resize,

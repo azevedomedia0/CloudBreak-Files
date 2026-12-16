@@ -30,6 +30,19 @@ export async function cloudRequest(req: CloudHttpRequest): Promise<CloudHttpResp
   };
 }
 
+/**
+ * Ask the user, in a native dialog, to allow a self-hosted server (Nextcloud) before it is contacted.
+ * The desktop app only sends cloud requests to known provider hosts and servers approved this way.
+ * Resolves quietly for hosts that are already approved and always in the browser preview.
+ */
+export async function ensureCloudHostApproved(url: string): Promise<void> {
+  if (!isTauri()) return;
+  const allowed = await invoke<boolean>('cloud_approve_host', { url });
+  if (!allowed) {
+    throw new Error('This server was not approved. CloudBreak Files only connects to servers you allow.');
+  }
+}
+
 export async function cloudJson<T>(
   req: CloudHttpRequest,
   okStatuses: number[] = [200, 201, 204, 207],

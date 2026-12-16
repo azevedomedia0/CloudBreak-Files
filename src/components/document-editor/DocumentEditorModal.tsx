@@ -14,6 +14,7 @@ import {
   DEFAULT_DOC_FONT, fontStackFor, normalizeFontFamily,
 } from '../../utils/documentFonts';
 import './editorFonts';
+import { sanitizeHtml } from '../../utils/htmlSanitizer';
 import { previewBridge } from '../../services/previewBridge';
 import { FontPicker } from './FontPicker';
 import { useDialogA11y } from '../../a11y/useDialogA11y';
@@ -502,9 +503,11 @@ const RichTextDocumentEditor: React.FC<DocumentEditorModalProps> = ({
     </form>
   );
 
-  const currentBody = () => (
+  const rawBody = () => (
     richRef.current ? htmlWithoutFindMarks(richRef.current) : starting
   );
+  /** What leaves the editor (save, print, download) is always allowlist-sanitized. */
+  const currentBody = () => sanitizeHtml(rawBody()).html;
 
   const refreshRichState = () => {
     const root = richRef.current;
@@ -590,7 +593,7 @@ const RichTextDocumentEditor: React.FC<DocumentEditorModalProps> = ({
 
   const insertHtml = (html: string) => {
     restoreSelection();
-    document.execCommand('insertHTML', false, html);
+    document.execCommand('insertHTML', false, sanitizeHtml(html).html);
     setInsertOpen(false);
     refreshRichState();
   };
@@ -634,8 +637,9 @@ const RichTextDocumentEditor: React.FC<DocumentEditorModalProps> = ({
   };
 
   const save = () => {
-    const body = currentBody();
-    baselineRef.current = body;
+    const raw = rawBody();
+    const body = sanitizeHtml(raw).html;
+    baselineRef.current = raw;
     versionRef.current += 1;
     setDirty(false);
     setConfirmClose(false);
@@ -1097,6 +1101,16 @@ const RichTextDocumentEditor: React.FC<DocumentEditorModalProps> = ({
               aria-label={file.name}
               spellCheck={!codeLike}
               onInput={refreshRichState}
+              onPaste={event => {
+                const html = event.clipboardData.getData('text/html');
+                if (!html) return;
+                event.preventDefault();
+                document.execCommand('insertHTML', false, sanitizeHtml(html).html);
+                refreshRichState();
+              }}
+              onDrop={event => {
+                if (event.dataTransfer.getData('text/html')) event.preventDefault();
+              }}
               className={`doc-page w-[816px] min-h-[1056px] bg-[var(--doc-paper)] text-[var(--doc-ink)] rounded-sm shadow-[0_24px_80px_-24px_rgba(0,0,0,0.75),0_0_0_1px_rgba(255,255,255,0.06)] px-[72px] py-16 outline-none ${codeLike ? 'font-mono text-[14.5px]' : ''}`}
             />
           </div>

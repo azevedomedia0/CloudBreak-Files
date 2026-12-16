@@ -6,6 +6,8 @@
  * an explicit Confirm (open as data only) or Deny (close panel, discard body).
  */
 
+import { sanitizeHtml } from './htmlSanitizer';
+
 export type ContentRisk = 'none' | 'low' | 'medium' | 'high';
 
 export interface ContentSafetyReport {
@@ -82,11 +84,6 @@ const INJECTION_PATTERNS: { id: string; reason: string; re: RegExp; weight: numb
   },
 ];
 
-const BANNED_HTML_TAGS = new Set([
-  'script', 'iframe', 'object', 'embed', 'link', 'meta', 'base', 'form',
-  'svg', 'math', 'frame', 'frameset', 'applet',
-]);
-
 function scoreToRisk(score: number): ContentRisk {
   if (score >= 5) return 'high';
   if (score >= 3) return 'medium';
@@ -132,54 +129,11 @@ function sampleForScan(text: string): string {
 }
 
 /**
- * Strip active content from HTML before it touches contentEditable / preview.
- * Uses DOMParser in the browser; falls back to tag stripping in non-DOM environments.
+ * Reduce HTML to an allowlist of document markup before it touches contentEditable, a preview or a
+ * file. See `htmlSanitizer.ts`. Fails closed (escaped text) when no DOM is available.
  */
 export function sanitizeHtmlForEditor(html: string): { html: string; hardened: boolean } {
-  if (!html) return { html: '', hardened: false };
-  if (typeof DOMParser === 'undefined') {
-    const stripped = html
-      .replace(/<(script|iframe|object|embed|link|meta|base|form)[\s\S]*?<\/\1>/gi, '')
-      .replace(/<(script|iframe|object|embed|link|meta|base|form)[^>]*>/gi, '')
-      .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-      .replace(/\s(href|src|xlink:href)\s*=\s*("|')\s*(javascript:|data:text\/html|vbscript:)/gi, ' $1=$2#blocked-');
-    return { html: stripped, hardened: stripped !== html };
-  }
-
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  let hardened = false;
-
-  for (const tag of BANNED_HTML_TAGS) {
-    doc.querySelectorAll(tag).forEach(el => {
-      el.remove();
-      hardened = true;
-    });
-  }
-
-  doc.querySelectorAll('*').forEach(el => {
-    for (const attr of Array.from(el.attributes)) {
-      const name = attr.name.toLowerCase();
-      const value = attr.value.trim();
-      if (name.startsWith('on')) {
-        el.removeAttribute(attr.name);
-        hardened = true;
-        continue;
-      }
-      if (
-        (name === 'href' || name === 'src' || name === 'xlink:href' || name === 'action' || name === 'formaction')
-        && /^(javascript:|vbscript:|data:\s*text\/html)/i.test(value)
-      ) {
-        el.removeAttribute(attr.name);
-        hardened = true;
-      }
-      if (name === 'srcdoc') {
-        el.removeAttribute(attr.name);
-        hardened = true;
-      }
-    }
-  });
-
-  return { html: doc.body.innerHTML, hardened };
+  return sanitizeHtml(html);
 }
 
 export interface PreparedOpenContent {

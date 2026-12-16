@@ -2,14 +2,23 @@
  * Quick checks for prompt-injection scanning + HTML hardening.
  * Run: npx tsx scripts/content-safety-test.mts
  */
-import {
+import { JSDOM } from 'jsdom';
+
+const dom = new JSDOM('<!doctype html><html><body></body></html>');
+Object.assign(globalThis, {
+  window: dom.window,
+  document: dom.window.document,
+  DOMParser: dom.window.DOMParser,
+});
+
+const {
   prepareDocumentBodyForOpen,
   requiresUserGate,
   scanPromptInjection,
   sanitizeHtmlForEditor,
   UNTRUSTED_FILE_SYSTEM_POLICY,
   wrapUntrustedFileContent,
-} from '../src/utils/contentSafety.ts';
+} = await import('../src/utils/contentSafety.ts');
 
 function assert(cond: unknown, msg: string) {
   if (!cond) throw new Error(msg);

@@ -1,6 +1,7 @@
 /**
  * Interactive PTY bridge. In the Tauri desktop app this talks to a real login
- * shell (zsh on macOS). Browser preview has no PTY — callers should fall back.
+ * shell (zsh on macOS) once the user has opted in (see `terminal.rs`). Browser preview
+ * has no PTY — callers should fall back.
  */
 
 import { invoke, isTauri } from '@tauri-apps/api/core';
@@ -16,6 +17,21 @@ export function terminalAvailable(): boolean {
     // isTauri() can throw outside a webview; that means no native terminal.
     return false;
   }
+}
+
+/** Whether the user has opted in to the terminal. Always false outside the desktop app. */
+export async function terminalEnabled(): Promise<boolean> {
+  if (!terminalAvailable()) return false;
+  const status = await invoke<{ enabled: boolean }>('terminal_status');
+  return status.enabled;
+}
+
+/**
+ * Turn the terminal on or off. Turning it on opens a native confirmation the web view cannot
+ * answer; resolves to the resulting state (false if the user declined).
+ */
+export async function terminalSetEnabled(enabled: boolean): Promise<boolean> {
+  return invoke<boolean>('terminal_set_enabled', { enabled });
 }
 
 export async function terminalCreate(cols: number, rows: number, cwd?: string): Promise<string> {

@@ -9,7 +9,9 @@ import {
   onTerminalExit,
   terminalAvailable,
   terminalCreate,
+  terminalEnabled,
   terminalKill,
+  terminalSetEnabled,
   terminalResize,
   terminalWrite,
 } from '../services/terminalBridge';
@@ -267,7 +269,74 @@ const PtyPane: React.FC<{
   );
 };
 
+/** Shown in the desktop app until the user turns the terminal on (a native dialog confirms). */
+const TerminalOptIn: React.FC<{ width: number; onEnabled: () => void }> = ({ width, onEnabled }) => {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const enable = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      if (await terminalSetEnabled(true)) onEnabled();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <aside
+      style={{ width }}
+      className="system-terminal-panel macos-sidebar-glass relative h-full shrink-0 flex flex-col border-l border-white/10 select-text"
+    >
+      <div className="terminal-panel-header h-7 px-1.5 flex items-center gap-1 border-b border-white/8 macos-toolbar-glass shrink-0 select-none">
+        <TerminalIcon className="w-3 h-3 text-[#a3e635] shrink-0 ml-0.5" />
+        <span className="text-[10px] font-semibold text-[#ececef] tracking-tight">Terminal</span>
+      </div>
+      <div className="flex-1 min-h-0 overflow-auto p-4 flex flex-col gap-3 text-[11px] text-[#c0c0c8] leading-relaxed">
+        <p className="text-xs font-semibold text-[#ececef]">The terminal is off</p>
+        <p>
+          It opens a real shell that runs as you, with access to everything your account can read or change.
+          It starts in a folder you added to Cloudbreak, but it can go anywhere.
+        </p>
+        <p>
+          Anything that could run code inside this window could type into it, so it stays off until you turn it on.
+          You can turn it off again in Preferences, Security.
+        </p>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void enable()}
+          className="self-start px-3 py-1.5 rounded-lg text-xs font-semibold text-[#a3e635] bg-[#a3e635]/10 hover:bg-[#a3e635]/20 border border-[#a3e635]/35 disabled:opacity-50"
+        >
+          {busy ? 'Waiting for confirmation…' : 'Turn on terminal…'}
+        </button>
+        {error && <p className="text-[#f87171]">{error}</p>}
+      </div>
+    </aside>
+  );
+};
+
 export const SystemTerminal: React.FC<SystemTerminalProps> = ({ width = 320, context }) => {
+  const [optedIn, setOptedIn] = useState<boolean | null>(() => (terminalAvailable() ? null : true));
+
+  useEffect(() => {
+    if (!terminalAvailable()) return;
+    let cancelled = false;
+    terminalEnabled()
+      .then(v => { if (!cancelled) setOptedIn(v); })
+      .catch(() => { if (!cancelled) setOptedIn(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  if (optedIn === null) return null;
+  if (!optedIn) return <TerminalOptIn width={width} onEnabled={() => setOptedIn(true)} />;
+  return <TerminalSessions width={width} context={context} />;
+};
+
+const TerminalSessions: React.FC<SystemTerminalProps> = ({ width = 320, context }) => {
   const [tabs, setTabs] = useState<TerminalTab[]>(() => {
     tabSeq = 1;
     return [createTab('Tab 1')];

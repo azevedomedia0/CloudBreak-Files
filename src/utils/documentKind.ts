@@ -367,7 +367,7 @@ export function localFileContents(file: FileItem): string | null {
   const body = file.documentBody;
   if (body == null) return null;
   const ext = fileExtension(file.name);
-  if (ext === 'html' || ext === 'htm' || ext === 'xhtml') return body;
+  if (ext === 'html' || ext === 'htm' || ext === 'xhtml') return sanitizeHtmlForEditor(body).html;
   if (isPlainTextDocument(file)) return editorHtmlToPlainText(body);
   return null;
 }

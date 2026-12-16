@@ -1,4 +1,4 @@
-import { cloudRequest } from '../http';
+import { cloudRequest, ensureCloudHostApproved } from '../http';
 import { ProviderAccountInfo, ProviderCredentials, ProviderSyncResult, RemoteEntry } from '../types';
 
 function requireCreds(creds: ProviderCredentials): { user: string; pass: string; endpoint: string } {
@@ -53,6 +53,7 @@ function parsePropfind(xml: string, basePath: string): RemoteEntry[] {
 
 export async function testNextcloud(creds: ProviderCredentials): Promise<ProviderAccountInfo> {
   const { user, pass, endpoint } = requireCreds(creds);
+  await ensureCloudHostApproved(endpoint);
   const res = await cloudRequest({
     method: 'PROPFIND',
     url: endpoint,
