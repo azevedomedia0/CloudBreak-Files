@@ -5,10 +5,15 @@ Tauri 2 + React 19 + Vite + Tailwind 4 desktop app. It manages many cloud accoun
 ## Commands
 - Web dev: `npm install && npm run dev` (port 3000)
 - Type check: `npm run lint`
-- Rust tests: `cd src-tauri && cargo test` (45 tests, plus one hand-run Trash test: `cargo test trash_moves -- --ignored`)
-- Crypto interop (Rust and Web Crypto): `npm run test:crypto`
-- Browser vault persistence: `npm run test:vault`
-- Editor text round-trip (what gets written to local files): `npx tsx scripts/editor-text-roundtrip-test.mts`
+- All tests, headless: `npm test` (= `npm run test:js` then `npm run test:rust`). CI (`.github/workflows/ci.yml`, on pull requests and pushes to main) runs `lint`, `build`, `test:js` in a JS job and `cargo test` in a separate Ubuntu Rust job.
+- JS tests only (no Rust needed): `npm run test:js` runs the four items below in order
+  - Unit tests (Vitest, `src/**/*.test.ts`, node environment): `npm run test:unit` (`npx vitest` to watch)
+  - Crypto interop, Web Crypto side only, against `tests/fixtures/crypto-interop.json`: `npm run test:crypto:interop`
+  - Browser vault persistence: `npm run test:vault`
+  - Prompt-injection scan and HTML hardening: `npm run test:content-safety`
+  - Editor text round-trip (what gets written to local files): `npm run test:editor`
+- Rust tests: `npm run test:rust` (= `cd src-tauri && cargo test`; plus one hand-run Trash test: `cargo test trash_moves -- --ignored`). On Linux it needs the WebKitGTK dev packages from the `rust` job in `ci.yml` and a current stable Rust (old toolchains such as 1.83 cannot parse newer crates).
+- Crypto interop, both sides (Rust unit tests, then Web Crypto): `npm run test:crypto`
 - Desktop app: `npm run tauri dev`
 - In-app self-test (runs inside the real desktop app, debug build only): `npm run test:app`. It checks vault unlock and `vault.json`, the security policy, the asset protocol, local file saves, the path limits, video trim and save, drag permission and toolbar spacing. It uses a throwaway app data folder. Needs port 3000 free and ffmpeg.
 - Release build: `npm run build:mac` (universal Apple Silicon + Intel; see `docs/notarized-distribution.md`; sets `CARGO_TARGET_DIR` outside OneDrive, `MACOSX_DEPLOYMENT_TARGET=11.0`)
