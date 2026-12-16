@@ -3,7 +3,10 @@
  * Needs a dev server (npm run dev) and Playwright (npm i --no-save playwright && npx playwright install chromium).
  * Run: BASE_URL=http://localhost:3000 npx tsx scripts/upload-picker-test.mts
  */
-import { chromium } from 'playwright';
+
+// Playwright is not a project dependency; load it by variable name so `npm run lint` does not need its types.
+const playwrightModule = 'playwright';
+const { chromium } = await import(playwrightModule);
 
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:3000';
 const browser = await chromium.launch();
