@@ -41,6 +41,7 @@ thiserror = "1.0"
 ed25519-dalek = { version = "2", features = ["rand_core", "serde"] }
 x25519-dalek = { version = "2", features = ["static_secrets"] }
 hkdf = "0.12"
+snow = "0.9"
 zeroize = { version = "1", features = ["zeroize_derive"] }
 parking_lot = "0.12"
 portable-pty = "0.8"

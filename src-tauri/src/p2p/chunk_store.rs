@@ -225,6 +225,34 @@ impl ChunkStore {
     }
 }
 
+/// Library ids from invites are remote input and become directory names.
+pub fn is_safe_library_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 pub fn library_dir(app_data: &Path, library_id: &str) -> PathBuf {
-    app_data.join("libraries").join(library_id)
+    let name = if is_safe_library_id(library_id) {
+        library_id.to_string()
+    } else {
+        let digest = hex::encode(Sha256::digest(library_id.as_bytes()));
+        format!("invalid-{}", &digest[..16])
+    };
+    app_data.join("libraries").join(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn library_dir_cannot_escape_libraries_folder() {
+        let base = Path::new("/data");
+        assert_eq!(library_dir(base, "lib-1"), base.join("libraries").join("lib-1"));
+        for evil in ["../../etc", "a/b", "..", "", "x\\y"] {
+            let dir = library_dir(base, evil);
+            assert_eq!(dir.parent().unwrap(), base.join("libraries"), "{evil}");
+        }
+    }
 }

@@ -321,6 +321,13 @@ pub async fn p2p_accept_invite(
     };
 
     let swarm = ensure_swarm(&app, &state).await?;
+    // Prove library membership to the seeder (pinned to the invite's signer) without sending the key.
+    swarm.register_library(
+        &invite.root_cid,
+        &invite.library_id,
+        &root_key,
+        Some(invite.seeder_peer_id.clone()),
+    )?;
     // Private mode: dial only multiaddrs embedded in the signed invite.
     swarm.dial_invite(invite.root_cid.clone(), invite.seeder_addrs.clone());
 
