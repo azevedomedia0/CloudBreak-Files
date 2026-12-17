@@ -1,7 +1,8 @@
 //! Long-lived Ed25519 peer identity. Peer id = SHA-256 of the public key (hex).
 
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
-use rand::rngs::OsRng;
+use getrandom::rand_core::UnwrapErr;
+use getrandom::SysRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -43,7 +44,8 @@ pub struct PeerIdentity {
 
 impl PeerIdentity {
     pub fn generate(display_name: &str) -> Self {
-        let signing = SigningKey::generate(&mut OsRng);
+        let mut csprng = UnwrapErr(SysRng);
+        let signing = SigningKey::generate(&mut csprng);
         let verifying = signing.verifying_key();
         let public_key_hex = hex::encode(verifying.as_bytes());
         let peer_id = peer_id_from_pubkey(verifying.as_bytes());

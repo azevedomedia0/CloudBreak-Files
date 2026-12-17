@@ -39,6 +39,7 @@ uuid = { version = "1.8", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 thiserror = "1.0"
 ed25519-dalek = { version = "3", features = ["rand_core", "serde"] }
+getrandom = { version = "0.4", features = ["sys_rng"] }
 x25519-dalek = { version = "2", features = ["static_secrets"] }
 hkdf = "0.12"
 snow = "0.9"
