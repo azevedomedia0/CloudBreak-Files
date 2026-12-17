@@ -12,7 +12,7 @@ use aes_gcm::{
     aead::{Aead, KeyInit, Payload},
     Aes256Gcm, Nonce,
 };
-use rand::RngCore;
+use rand::RngExt;
 use sha2::{Digest, Sha256};
 use zeroize::Zeroize;
 
@@ -60,11 +60,11 @@ fn kek(passphrase: &str, kdf: &KdfParams) -> [u8; KEY_LEN] {
 
 /// Wrap an existing vault key under a passphrase, with a fresh salt and nonce.
 pub fn wrap_key(passphrase: &str, key: &[u8; KEY_LEN]) -> Result<Keyring, CryptoError> {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let mut salt = [0u8; SALT_LEN];
     let mut nonce = [0u8; NONCE_LEN];
-    rng.fill_bytes(&mut salt);
-    rng.fill_bytes(&mut nonce);
+    rng.fill(&mut salt);
+    rng.fill(&mut nonce);
     wrap_key_with(passphrase, key, salt, nonce)
 }
 
@@ -95,7 +95,7 @@ pub fn wrap_key_with(
 pub fn create_keyring(passphrase: &str) -> Result<(Keyring, [u8; KEY_LEN]), CryptoError> {
     validate_passphrase(passphrase)?;
     let mut key = [0u8; KEY_LEN];
-    rand::thread_rng().fill_bytes(&mut key);
+    rand::rng().fill(&mut key);
     let keyring = wrap_key(passphrase, &key)?;
     Ok((keyring, key))
 }
