@@ -14,7 +14,7 @@ use crate::blocking;
 use crate::credentials_store::{load_credentials, store_credentials, ProviderCredentials};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use rand::RngCore;
+use rand::RngExt;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -167,7 +167,7 @@ pub fn pkce_challenge(verifier: &str) -> String {
 
 fn random_token(bytes: usize) -> String {
     let mut buf = vec![0u8; bytes];
-    rand::thread_rng().fill_bytes(&mut buf);
+    rand::rng().fill(&mut buf);
     URL_SAFE_NO_PAD.encode(buf)
 }
 
