@@ -170,7 +170,9 @@ saveBrowserVault({ iterations: 600_000, salt: toHex(salt), hash });
 const legacyKeyBytes = await deriveKeyBytes(PASS, domainSalt('aethercloud-file-session', salt), 600_000);
 // A file encrypted by the old code path: AES-GCM under the derived key, random unused salt in the header.
 const legacyNonce = webcrypto.getRandomValues(new Uint8Array(12));
-const legacyKey = await webcrypto.subtle.importKey('raw', legacyKeyBytes as unknown as BufferSource, { name: 'AES-GCM' }, false, ['encrypt']);
+const rawKey = new ArrayBuffer(legacyKeyBytes.byteLength);
+new Uint8Array(rawKey).set(legacyKeyBytes);
+const legacyKey = await webcrypto.subtle.importKey('raw', rawKey, { name: 'AES-GCM' }, false, ['encrypt']);
 const legacyCipher = new Uint8Array(
   await webcrypto.subtle.encrypt({ name: 'AES-GCM', iv: legacyNonce }, legacyKey, bytes('legacy file')),
 );
