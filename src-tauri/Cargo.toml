@@ -22,9 +22,9 @@ trash = "5"
 
 # Cryptography (AES-256-GCM & PBKDF2 & SHA-256)
 aes-gcm = "0.10"
-pbkdf2 = "0.12"
-sha2 = "0.10"
-hmac = "0.12"
+pbkdf2 = "0.13"
+sha2 = "0.11"
+hmac = "0.13"
 subtle = "2.5"
 rand = "0.10"
 base64 = "0.22"
@@ -40,7 +40,7 @@ chrono = { version = "0.4", features = ["serde"] }
 thiserror = "1.0"
 ed25519-dalek = { version = "2", features = ["rand_core", "serde"] }
 x25519-dalek = { version = "2", features = ["static_secrets"] }
-hkdf = "0.12"
+hkdf = "0.13"
 snow = "0.9"
 zeroize = { version = "1", features = ["zeroize_derive"] }
 parking_lot = "0.12"
