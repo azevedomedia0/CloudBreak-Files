@@ -8,7 +8,7 @@
 
 use crate::p2p::keys::LibraryRootKey;
 use hkdf::Hkdf;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use zeroize::Zeroize;
 
@@ -41,7 +41,7 @@ impl LibraryAuthKey {
     }
 
     fn mac(&self, role: ProofRole, handshake_hash: &[u8], root_cid: &str) -> HmacSha256 {
-        let mut mac = <HmacSha256 as Mac>::new_from_slice(&self.0).expect("HMAC key");
+        let mut mac = <HmacSha256 as KeyInit>::new_from_slice(&self.0).expect("HMAC key");
         mac.update(b"cloudbreak-swarm-proof-v1|");
         mac.update(role.label());
         mac.update(b"|");
