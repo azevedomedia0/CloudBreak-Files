@@ -1,3 +1,4 @@
+import type { CloudFileOps } from './useCloudFileOps';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type {
   CloudProviderId, FavoriteShortcut, FileItem, FolderItem, RemovableDevice,
@@ -28,6 +29,8 @@ import { logAndFallback, logError, logWarn } from '../utils/logger';
 export type { NetworkServerEntry };
 
 interface UseSidebarSourcesOptions {
+  /** Live cloud account operations: new folders in a connected cloud account are created there. */
+  cloud?: CloudFileOps;
   folders: FolderItem[];
   files: FileItem[];
   selectedAccountId: CloudProviderId;
@@ -68,7 +71,7 @@ function localScanPriority(folderName: string, rootId: string | undefined): numb
 export function useSidebarSources({
   folders, files, selectedAccountId, selectedFolderId, selectedSourceId, isVaultUnlocked,
   setFolders, setFiles, setSelectedAccountId, setSelectedFolderId, setSelectedLibraryId,
-  setSelectedSourceId, setSelectedFileId, setIsVaultSecurityOpen, showToast,
+  setSelectedSourceId, setSelectedFileId, setIsVaultSecurityOpen, showToast, cloud,
 }: UseSidebarSourcesOptions) {
   const [removableDevices, setRemovableDevices] = useState<RemovableDevice[]>([]);
   const [customFavorites, setCustomFavorites] = useState<FavoriteShortcut[]>([]);
@@ -162,6 +165,14 @@ export function useSidebarSources({
   }, [savedNetworkServers, refreshVolumesAndServers]);
 
   const handleCreateFolder = (name: string, category: string) => {
+    const cloudAccountId = selectedFolder && selectedFolder.accountId !== 'all' ? selectedFolder.accountId : selectedAccountId;
+    if (cloud && cloudAccountId !== 'all' && cloud.isLive(cloudAccountId)) {
+      const parent = selectedFolder?.accountId === cloudAccountId ? selectedFolder : null;
+      void cloud.createFolder(cloudAccountId, parent, name).then(created => {
+        if (created) setSelectedFolderId(created.id);
+      });
+      return;
+    }
     const newId = `folder-${Date.now()}`;
     const parentIsLocal = selectedFolder?.accountId === 'all';
     const newFolder: FolderItem = {
