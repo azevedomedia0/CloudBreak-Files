@@ -116,6 +116,19 @@ async function doHydrate(): Promise<void> {
   hydrated = true;
 }
 
+function authKindOf(creds: ProviderCredentials): ProviderCredentials['authKind'] {
+  if (creds.authKind) return creds.authKind;
+  if (creds.accessToken) return 'token';
+  if (creds.password) return 'password';
+  return undefined;
+}
+
+/** What the webview keeps for a saved account: everything except the secret itself. */
+function withoutSecrets(creds: ProviderCredentials): ProviderCredentials {
+  const { accessToken, password, ...rest } = creds;
+  return { ...rest, hasSecret: Boolean(accessToken || password || creds.hasSecret) };
+}
+
 export const credentialStore = {
   /** Ensure the in-memory cache is loaded (safe to call multiple times). */
   hydrate(): Promise<void> {
@@ -126,6 +139,16 @@ export const credentialStore = {
       });
     }
     return hydratePromise;
+  },
+
+  /**
+   * Re-read saved accounts from the keychain. Rust changes them behind our back (OAuth sign-in,
+   * token refresh, "needs reconnect"), so call this after those.
+   */
+  async reload(): Promise<void> {
+    if (!isTauri()) return;
+    const listed = await keychainList().catch(() => null);
+    if (listed) memory = new Map(listed.map(c => [c.accountId, c]));
   },
 
   /** True when running against the OS keychain (desktop). */
@@ -145,6 +168,7 @@ export const credentialStore = {
     await this.hydrate();
     const next: ProviderCredentials = {
       ...creds,
+      authKind: authKindOf(creds),
       updatedAt: new Date().toISOString(),
     };
     memory.set(next.accountId, next);
@@ -152,6 +176,7 @@ export const credentialStore = {
     if (isTauri()) {
       try {
         await keychainSave(next);
+        memory.set(next.accountId, withoutSecrets(next));
         // Drop any leftover plaintext copy so secrets are not in two places.
         const legacy = readLegacyLocal();
         if (legacy[next.accountId]) {

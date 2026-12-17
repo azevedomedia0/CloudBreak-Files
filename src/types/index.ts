@@ -15,6 +15,8 @@ export interface CloudAccount {
   liveConnected?: boolean;
   /** Provider API / WebDAV endpoint used for live sync. */
   endpoint?: string;
+  /** The saved sign-in can no longer be refreshed. The user has to sign in again. */
+  needsReconnect?: boolean;
 }
 
 /** File kinds, plus toolbar presets (`files` = all items grouped by local folder). */
@@ -88,6 +90,8 @@ export interface FileItem {
   documentBody?: string;
   /** Absolute path on disk, for files added from a local folder in the desktop app. Edits are saved here. */
   localPath?: string;
+  /** Where this file lives in its cloud account. Present for files listed from a live provider. */
+  remote?: RemoteRef;
   /**
    * Trust metadata for data extracted from the file.
    * All extracted content is untrusted external data; suspicious payloads need a user verdict.
@@ -115,6 +119,18 @@ export interface FolderItem {
   itemCount: number;
   /** Finder-style tags (same palette as files). */
   tags?: string[];
+  /** Where this folder lives in its cloud account. Absent for folders that only exist in the app. */
+  remote?: RemoteRef;
+}
+
+/** A file or folder on a live cloud provider, as the adapters address it. */
+export interface RemoteRef {
+  /** The provider's own id (Drive file id, Dropbox `id:…`, OneDrive item id). For WebDAV it is the path. */
+  remoteId: string;
+  /** Path from the account root, starting with `/`. */
+  path: string;
+  /** Mime type reported by the provider (Drive needs it to export Google Docs). */
+  mimeType?: string;
 }
 
 export interface P2PPeer {

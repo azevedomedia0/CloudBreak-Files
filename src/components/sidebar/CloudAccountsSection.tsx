@@ -59,7 +59,9 @@ export const CloudAccountsSection: React.FC<CloudAccountsSectionProps> = ({ acco
                   onSelectFolder(null);
                   onSelectLibrary(null);
                 }}
-                title={isOffline
+                title={acc.needsReconnect
+                  ? `${acc.name} (${acc.provider})\nSign-in expired or revoked. Open settings to reconnect.`
+                  : isOffline
                   ? `${acc.name} (${acc.provider})\nOffline: could not reach the provider. Open settings to reconnect.`
                   : `${acc.name} (${acc.provider})\nAccount: ${acc.email}\nSecurity: ${acc.encryptionLevel}`}
                 className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg transition-all group ${
@@ -71,7 +73,9 @@ export const CloudAccountsSection: React.FC<CloudAccountsSectionProps> = ({ acco
                 <div className="flex items-center gap-2 truncate">
                   <ProviderIcon account={acc} />
                   <span className="truncate">{acc.name}</span>
-                  {isOffline && <span className="text-[9px] font-mono uppercase text-amber-400/90 shrink-0">offline</span>}
+                  {acc.needsReconnect
+                    ? <span className="text-[9px] font-mono uppercase text-rose-300 shrink-0">reconnect</span>
+                    : isOffline && <span className="text-[9px] font-mono uppercase text-amber-400/90 shrink-0">offline</span>}
                 </div>
                 
                 <span
