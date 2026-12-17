@@ -16,6 +16,7 @@ export function buildCloudAccount(
   provider: CloudProviderKind,
   info: ProviderAccountInfo | null,
   endpoint?: string,
+  options: { needsReconnect?: boolean } = {},
 ): CloudAccount {
   return {
     id: accountIdForProvider(provider),
@@ -29,5 +30,6 @@ export function buildCloudAccount(
     encryptionLevel: provider === 'MEGA Drive' ? 'Zero-Knowledge Vault' : 'Standard TLS',
     liveConnected: info !== null,
     endpoint: endpoint || defaultEndpoint(provider),
+    needsReconnect: options.needsReconnect || undefined,
   };
 }

@@ -19,6 +19,8 @@ import { onboardingBridge } from './services/onboardingBridge';
 import { decideOnboarding } from './utils/onboarding';
 import { useP2pLibraries } from './hooks/useP2pLibraries';
 import { useCloudAccounts } from './hooks/useCloudAccounts';
+import { useCloudFileOps } from './hooks/useCloudFileOps';
+import { TransferTray } from './components/cloud/TransferTray';
 import { useNotifications } from './hooks/useNotifications';
 import { useSidebarSources } from './hooks/useSidebarSources';
 import { useNavHistory, type NavLocation } from './hooks/useNavHistory';
@@ -181,12 +183,15 @@ export default function App() {
   });
   const {
     accounts, setAccounts, disconnectedAccountIds,
-    handleMountCloudAccount, handleSyncCloudLibrary, handleDisconnectAccount,
+    handleMountCloudAccount, handleSyncCloudLibrary, handleDisconnectAccount, refreshAccount,
   } = useCloudAccounts({
     files, selectedFileId, selectedAccountId,
     setFolders, setFiles, setSelectedFileId,
     setSelectedAccountId, setSelectedFolderId, setSelectedLibraryId, setSelectedSourceId,
     showToast,
+  });
+  const cloudOps = useCloudFileOps({
+    files, setFiles, setFolders, showToast, isVaultUnlocked, refreshAccount,
   });
   const {
     notifications, isNotificationOpen, setIsNotificationOpen,
@@ -242,7 +247,7 @@ export default function App() {
   } = useSidebarSources({
     folders, files, selectedAccountId, selectedFolderId, selectedSourceId, isVaultUnlocked,
     setFolders, setFiles, setSelectedAccountId, setSelectedFolderId, setSelectedLibraryId,
-    setSelectedSourceId, setSelectedFileId, setIsVaultSecurityOpen, showToast,
+    setSelectedSourceId, setSelectedFileId, setIsVaultSecurityOpen, showToast, cloud: cloudOps,
   });
 
   // First run: a short welcome screen. People who already use the app are marked done without it.
@@ -501,6 +506,7 @@ export default function App() {
     selectedFolder,
     showToast,
     isVaultUnlocked,
+    cloud: cloudOps,
   });
 
   // Active path title
@@ -559,6 +565,10 @@ export default function App() {
     if (!trimmed) return;
     const folder = folders.find(f => f.id === folderId);
     if (!folder) return;
+    if (folder.remote && cloudOps.isLive(folder.accountId)) {
+      if (await cloudOps.renameFolder(folder, trimmed) && selectedFolderId === folderId) setSelectedFolderId(null);
+      return;
+    }
     const diskPath = localPathFromFolderId(folder.id);
     if (diskPath && localFs.available()) {
       try {
@@ -589,7 +599,7 @@ export default function App() {
       return;
     }
     setFolders(prev => prev.map(f => (f.id === folderId ? { ...f, name: trimmed } : f)));
-  }, [folders, selectedFolderId, showToast]);
+  }, [cloudOps, folders, selectedFolderId, showToast]);
 
   const handleDuplicateFolders = useCallback((sources: FolderItem[]) => {
     setFolders(prev => {
@@ -630,10 +640,19 @@ export default function App() {
     showToast(sources.length === 1 ? `Copied “${sources[0].name}”` : `Copied ${sources.length} folders`);
   }, [showToast]);
 
-  const handleDeleteFolders = useCallback(async (sources: FolderItem[]) => {
+  const handleDeleteFolders = useCallback(async (requested: FolderItem[]) => {
+    let sources = requested;
     if (!sources.length) return;
     const label = sources.length === 1 ? `“${sources[0].name}”` : `${sources.length} folders`;
     if (!window.confirm(`Move ${label} to the Trash?`)) return;
+
+    const cloudFolders = sources.filter(f => f.remote && cloudOps.isLive(f.accountId));
+    if (cloudFolders.length) {
+      const removed = await cloudOps.deleteFolders(cloudFolders);
+      if (selectedFolderId && removed.some(id => collectDescendantFolderIds(id).has(selectedFolderId))) setSelectedFolderId(null);
+      sources = sources.filter(f => !cloudFolders.includes(f));
+      if (!sources.length) return;
+    }
 
     const removeIds = new Set<string>();
     for (const folder of sources) {
@@ -658,7 +677,7 @@ export default function App() {
     setFiles(prev => prev.filter(f => !f.folderId || !removeIds.has(f.folderId)));
     if (selectedFolderId && removeIds.has(selectedFolderId)) setSelectedFolderId(null);
     showToast(sources.length === 1 ? `Moved “${sources[0].name}” to the Trash` : `Moved ${sources.length} folders to the Trash`);
-  }, [collectDescendantFolderIds, selectedFolderId, showToast]);
+  }, [cloudOps, collectDescendantFolderIds, selectedFolderId, showToast]);
 
   const handleToggleFolderTag = useCallback((folderIds: string[], tag: string) => {
     const idSet = new Set(folderIds);
@@ -692,6 +711,7 @@ export default function App() {
 
       <Toast message={toastNotification} />
       <TaskProgress task={task} />
+      <TransferTray />
 
       <input
         ref={uploadInputRef}
@@ -926,6 +946,7 @@ export default function App() {
                   onBatchRestore={handleBatchRestore}
                   onBatchDelete={handleBatchDelete}
                   onRenameFile={handleRenameFile}
+                  onDownloadFile={file => { void cloudOps.downloadFile(file); }}
                   onDuplicateFiles={handleDuplicateFiles}
                   onCopyFiles={handleCopyFileNames}
                   onToggleTag={handleToggleTag}

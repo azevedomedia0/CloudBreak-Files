@@ -22,6 +22,7 @@ import { dataUrlToBytes, localFs } from '../services/localFsBridge';
 import { logWarn } from '../utils/logger';
 import { isCancelled } from '../services/jobBridge';
 import type { TaskProgressInfo } from '../components/TaskProgress';
+import type { CloudFileOps } from './useCloudFileOps';
 
 interface Options {
   files: FileItem[];
@@ -33,6 +34,8 @@ interface Options {
   showToast: (msg: string) => void;
   /** When true, new uploads are encrypted with the vault session key. */
   isVaultUnlocked?: boolean;
+  /** Live cloud account operations. Files that belong to a connected cloud account are changed there. */
+  cloud?: CloudFileOps;
 }
 
 const IMAGE_EXTENSIONS_BY_MIME: Record<string, string> = {
@@ -76,6 +79,7 @@ export function useFileActions({
   selectedFolder,
   showToast,
   isVaultUnlocked = false,
+  cloud,
 }: Options) {
   const [isDraggingOver, setIsDraggingOver] = useState<boolean>(false);
   const [task, setTask] = useState<TaskProgressInfo | null>(null);
@@ -233,6 +237,11 @@ export function useFileActions({
   // File Deletion. Local files go to the Trash; everything else is only removed from the library.
   const handleDeleteFile = async (fileId: string) => {
     const target = files.find(f => f.id === fileId);
+    if (target?.remote && cloud?.isLive(target.accountId)) {
+      const removed = await cloud.deleteFiles([target]);
+      if (selectedFileId && removed.includes(selectedFileId)) setSelectedFileId(null);
+      return;
+    }
     if (target?.localPath && localFs.available()) {
       if (!window.confirm(`Move “${target.name}” to the Trash?`)) return;
       const moved = await trashLocalFiles([target]);
@@ -279,6 +288,10 @@ export function useFileActions({
     const trimmed = name.trim();
     if (!trimmed) return;
     const target = files.find(f => f.id === fileId);
+    if (target?.remote && cloud?.isLive(target.accountId)) {
+      await cloud.renameFile(target, trimmed);
+      return;
+    }
     if (target?.localPath && localFs.available()) {
       try {
         const info = await localFs.rename(target.localPath, trimmed);
@@ -458,8 +471,17 @@ export function useFileActions({
   };
 
   // Batch Delete. Local files go to the Trash; everything else is only removed from the library.
-  const handleBatchDelete = async (fileIds: string[]) => {
-    if (fileIds.length === 0) return;
+  const handleBatchDelete = async (requestedIds: string[]) => {
+    if (requestedIds.length === 0) return;
+    const cloudTargets = cloud ? files.filter(f => requestedIds.includes(f.id) && f.remote && cloud.isLive(f.accountId)) : [];
+    let fileIds = requestedIds;
+    if (cloudTargets.length) {
+      const removed = await cloud!.deleteFiles(cloudTargets);
+      if (selectedFileId && removed.includes(selectedFileId)) setSelectedFileId(null);
+      const handled = new Set(cloudTargets.map(f => f.id));
+      fileIds = requestedIds.filter(id => !handled.has(id));
+      if (fileIds.length === 0) return;
+    }
     const targets = files.filter(f => fileIds.includes(f.id));
     const local = localFs.available() ? targets.filter(f => f.localPath) : [];
     const count = fileIds.length;
@@ -488,6 +510,11 @@ export function useFileActions({
   // Upload Files — encrypt with the vault session key when the vault is unlocked.
   const handleUploadFiles = async (fileList: FileList | File[]) => {
     const picked = Array.from(fileList);
+    if (cloud && selectedAccountId !== 'all' && cloud.isLive(selectedAccountId)) {
+      const parent = selectedFolder && selectedFolder.accountId === selectedAccountId ? selectedFolder : null;
+      await cloud.uploadFiles(selectedAccountId, parent, picked);
+      return;
+    }
     const targetAccountId: CloudProviderId = selectedAccountId === 'all' ? 's3' : selectedAccountId;
     const newItems: FileItem[] = [];
     const unlocked = isVaultUnlocked || (await rustBridge.isVaultUnlocked());
