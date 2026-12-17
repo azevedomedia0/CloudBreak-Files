@@ -5,7 +5,7 @@ use aes_gcm::{
     Aes256Gcm, Nonce,
 };
 use hkdf::Hkdf;
-use rand::RngCore;
+use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use x25519_dalek::{PublicKey, StaticSecret};
@@ -34,7 +34,7 @@ pub struct LibraryRootKey(pub [u8; ROOT_KEY_LEN]);
 impl LibraryRootKey {
     pub fn random() -> Self {
         let mut key = [0u8; ROOT_KEY_LEN];
-        rand::thread_rng().fill_bytes(&mut key);
+        rand::rng().fill(&mut key);
         Self(key)
     }
 
@@ -66,7 +66,7 @@ impl Drop for LibraryRootKey {
 /// AES-256-GCM encrypt with a raw 32-byte key (library/file keys).
 pub fn aead_encrypt(key: &[u8; 32], plaintext: &[u8]) -> Result<(Vec<u8>, [u8; NONCE_LEN]), KeyError> {
     let mut nonce = [0u8; NONCE_LEN];
-    rand::thread_rng().fill_bytes(&mut nonce);
+    rand::rng().fill(&mut nonce);
     let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| KeyError::Encrypt)?;
     let ct = cipher
         .encrypt(Nonce::from_slice(&nonce), plaintext)
@@ -102,7 +102,9 @@ pub fn wrap_for_peer(root: &LibraryRootKey, recipient_x25519_hex: &str) -> Resul
     let recip_arr: [u8; 32] = recip_bytes.try_into().map_err(|_| KeyError::Invalid)?;
     let recipient = PublicKey::from(recip_arr);
 
-    let eph_secret = StaticSecret::random_from_rng(rand::thread_rng());
+    let mut eph_bytes = [0u8; 32];
+    rand::rng().fill(&mut eph_bytes);
+    let eph_secret = StaticSecret::from(eph_bytes);
     let eph_public = PublicKey::from(&eph_secret);
     let shared = eph_secret.diffie_hellman(&recipient);
 
@@ -152,7 +154,7 @@ pub fn unwrap_for_peer(
 /// Passphrase-wrapped key (invite secret), PBKDF2 + AES-GCM.
 pub fn wrap_with_passphrase(root: &LibraryRootKey, passphrase: &str) -> Result<WrappedLibraryKey, KeyError> {
     let mut salt = [0u8; WRAP_SALT_LEN];
-    rand::thread_rng().fill_bytes(&mut salt);
+    rand::rng().fill(&mut salt);
     let key = crate::crypto::derive_key(passphrase, &salt);
     let (ct, nonce) = aead_encrypt(&key, &root.0)?;
     Ok(WrappedLibraryKey {
@@ -186,7 +188,9 @@ mod tests {
     #[test]
     fn peer_wrap_roundtrip() {
         let root = LibraryRootKey::random();
-        let secret = StaticSecret::random_from_rng(rand::thread_rng());
+        let mut secret_bytes = [0u8; 32];
+        rand::rng().fill(&mut secret_bytes);
+        let secret = StaticSecret::from(secret_bytes);
         let public = PublicKey::from(&secret);
         let wrapped = wrap_for_peer(&root, &hex::encode(public.as_bytes())).unwrap();
         let unwrapped = unwrap_for_peer(&wrapped, &secret).unwrap();

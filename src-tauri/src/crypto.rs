@@ -5,7 +5,7 @@ use aes_gcm::{
 use hkdf::Hkdf;
 use hmac::Hmac;
 use pbkdf2::pbkdf2;
-use rand::RngCore;
+use rand::RngExt;
 use sha2::{Digest, Sha256};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
@@ -139,7 +139,7 @@ fn verifier_hash(passphrase: &str, salt: &[u8; SALT_LEN], iterations: u32) -> [u
 pub fn create_verifier(passphrase: &str) -> Result<PassphraseVerifier, CryptoError> {
     validate_passphrase(passphrase)?;
     let mut salt = [0u8; SALT_LEN];
-    rand::thread_rng().fill_bytes(&mut salt);
+    rand::rng().fill(&mut salt);
     let hash = verifier_hash(passphrase, &salt, PBKDF2_ITERATIONS);
     Ok(PassphraseVerifier { iterations: PBKDF2_ITERATIONS, salt, hash })
 }
@@ -209,11 +209,11 @@ pub fn encrypt_with_key_nonce(
 /// Encrypt with a raw AES-256 key (vault session key). Salt is random and unused
 /// for derivation; it keeps the on-wire format identical to passphrase encrypt.
 pub fn encrypt_with_key(data: &[u8], key: &[u8; KEY_LEN]) -> Result<EncryptedAsset, CryptoError> {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let mut salt = [0u8; SALT_LEN];
     let mut nonce_bytes = [0u8; NONCE_LEN];
-    rng.fill_bytes(&mut salt);
-    rng.fill_bytes(&mut nonce_bytes);
+    rng.fill(&mut salt);
+    rng.fill(&mut nonce_bytes);
     encrypt_with_key_nonce(data, key, &salt, &nonce_bytes)
 }
 
@@ -290,7 +290,7 @@ pub fn encrypt_file_stream_progress(
     progress: &mut dyn FnMut(u64, u64) -> bool,
 ) -> Result<StreamEncryptResult, CryptoError> {
     let mut salt = [0u8; SALT_LEN];
-    rand::thread_rng().fill_bytes(&mut salt);
+    rand::rng().fill(&mut salt);
     encrypt_stream_inner(src, dst, key, &salt, STREAM_CHUNK_SIZE, progress)
 }
 
@@ -649,11 +649,11 @@ pub fn encrypt_bytes_with(
 /// Encrypt plaintext with AES-256-GCM and return structured payload
 pub fn encrypt_bytes(data: &[u8], passphrase: &str) -> Result<EncryptedAsset, CryptoError> {
     validate_passphrase(passphrase)?;
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let mut salt = [0u8; SALT_LEN];
     let mut nonce_bytes = [0u8; NONCE_LEN];
-    rng.fill_bytes(&mut salt);
-    rng.fill_bytes(&mut nonce_bytes);
+    rng.fill(&mut salt);
+    rng.fill(&mut nonce_bytes);
     encrypt_bytes_with(data, passphrase, &salt, &nonce_bytes)
 }
 
@@ -697,7 +697,7 @@ mod tests {
         let enc_path = dir.join("plain.cbenc");
         let out = dir.join("out.bin");
         let mut data = vec![0u8; STREAM_CHUNK_SIZE + 100];
-        rand::thread_rng().fill_bytes(&mut data);
+        rand::rng().fill(&mut data);
         std::fs::write(&src, &data).unwrap();
         let key = [7u8; KEY_LEN];
         let meta = encrypt_file_stream(&src, &enc_path, &key).unwrap();
@@ -1115,7 +1115,7 @@ mod tests {
             let dir = TempDir::new();
             let src = dir.path("p.bin");
             let mut data = vec![0u8; len];
-            rand::thread_rng().fill_bytes(&mut data);
+            rand::rng().fill(&mut data);
             std::fs::write(&src, &data).unwrap();
             let enc = dir.path("p.cbenc");
             let meta = encrypt_file_stream_with(&src, &enc, &key, &[1u8; SALT_LEN], chunk).unwrap();
@@ -1139,7 +1139,7 @@ mod tests {
         let dir = TempDir::new();
         let key = [5u8; KEY_LEN];
         let mut data = vec![0u8; TAMPER_CHUNK * 4 + 10];
-        rand::thread_rng().fill_bytes(&mut data);
+        rand::rng().fill(&mut data);
         let src = dir.path("p.bin");
         std::fs::write(&src, &data).unwrap();
         let enc = dir.path("p.cbenc");
