@@ -1,9 +1,5 @@
 import React, { useState } from 'react';
-import {
-  X, Shield, ShieldCheck, Key, Lock, Unlock, RefreshCw, 
-  Check, Copy, AlertTriangle, FileCode, Cpu, Fingerprint
-} from '@/src/icons';
-import { formatFingerprint } from '../utils/crypto';
+import { X, ShieldCheck, Lock, Unlock } from '@/src/icons';
 import { useDialogA11y } from '../a11y/useDialogA11y';
 import type { VaultActions } from '../hooks/useVault';
 import { VaultRecoverySection } from './vault/VaultRecovery';
@@ -24,31 +20,11 @@ export const VaultSecurityModal: React.FC<VaultSecurityModalProps> = ({
   vaultActions,
 }) => {
   const [passphrase, setPassphrase] = useState<string>('');
-  const [isAuditing, setIsAuditing] = useState<boolean>(false);
-  const [auditComplete, setAuditComplete] = useState<boolean>(false);
-  const [copiedKey, setCopiedKey] = useState<boolean>(false);
   const [vaultBusy, setVaultBusy] = useState<boolean>(false);
-
-  const keyFingerprint = '9c:a1:83:fe:72:0b:da:51:98:3c:e4:aa:4f:b1:20:99';
 
   const { dialogProps, titleId } = useDialogA11y({ onClose, active: isOpen });
 
   if (!isOpen) return null;
-
-  const handleAudit = () => {
-    setIsAuditing(true);
-    setAuditComplete(false);
-    setTimeout(() => {
-      setIsAuditing(false);
-      setAuditComplete(true);
-    }, 1200);
-  };
-
-  const copyKey = () => {
-    navigator.clipboard.writeText(keyFingerprint);
-    setCopiedKey(true);
-    setTimeout(() => setCopiedKey(false), 2000);
-  };
 
   return (
     <div
@@ -155,7 +131,7 @@ export const VaultSecurityModal: React.FC<VaultSecurityModalProps> = ({
               </div>
               <div className="p-3 bg-neutral-950/50 border border-neutral-800 rounded-lg">
                 <div className="text-neutral-500 text-[10px]">Key Derivation</div>
-                <div className="text-neutral-200 font-medium mt-1 font-mono">PBKDF2 (100,000 rds)</div>
+                <div className="text-neutral-200 font-medium mt-1 font-mono">PBKDF2-HMAC-SHA256 (600,000 rounds)</div>
               </div>
               <div className="p-3 bg-neutral-950/50 border border-neutral-800 rounded-lg">
                 <div className="text-neutral-500 text-[10px]">Integrity Checksum</div>
@@ -168,51 +144,12 @@ export const VaultSecurityModal: React.FC<VaultSecurityModalProps> = ({
             </div>
           </div>
 
-          {/* Master Key Fingerprint */}
-          <div className="p-4 bg-neutral-950/50 border border-neutral-800 rounded-xl space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-neutral-300 flex items-center gap-1.5">
-                <Fingerprint className="w-4 h-4 text-cyan-400" />
-                <span>Master Key Fingerprint</span>
-              </span>
-              <button
-                onClick={copyKey}
-                className="text-[11px] text-cyan-400 hover:underline flex items-center gap-1"
-              >
-                {copiedKey ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                <span>{copiedKey ? 'Copied' : 'Copy'}</span>
-              </button>
-            </div>
-            <div className="p-2.5 bg-neutral-900 rounded font-mono text-xs text-neutral-300 break-all border border-neutral-800">
-              {keyFingerprint}
-            </div>
-          </div>
-
           {/* Passphrase change and recovery key */}
           <div className="space-y-2">
             <h4 className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">
               Passphrase &amp; Recovery
             </h4>
             <VaultRecoverySection isVaultUnlocked={isVaultUnlocked} actions={vaultActions} />
-          </div>
-
-          {/* E2EE Audit Trigger */}
-          <div className="pt-2">
-            <button
-              onClick={handleAudit}
-              disabled={isAuditing}
-              className="w-full py-2.5 px-4 rounded-lg bg-neutral-800 hover:bg-neutral-750 text-neutral-200 border border-neutral-700 text-xs font-medium flex items-center justify-center gap-2 transition-colors"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 text-cyan-400 ${isAuditing ? 'animate-spin' : ''}`} />
-              <span>{isAuditing ? 'Verifying SHA-256 Hashes...' : 'Run E2EE Integrity & Zero-Knowledge Audit'}</span>
-            </button>
-
-            {auditComplete && (
-              <div className="mt-3 p-3 bg-emerald-950/30 border border-emerald-800/50 rounded-lg text-xs text-emerald-300 flex items-center gap-2">
-                <Check className="w-4 h-4 text-emerald-400" />
-                <span>Audit Passed: All 8 assets verified with valid signatures and intact ciphertexts.</span>
-              </div>
-            )}
           </div>
 
         </div>
