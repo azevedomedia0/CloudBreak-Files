@@ -53,8 +53,8 @@ const targets = [
   regexFile('src-tauri/Cargo.toml', /^version = "([^"]+)"/m, (m, v) => `version = "${v}"`),
   regexFile(
     'src-tauri/Cargo.lock',
-    /name = "cloudbreak-files"\nversion = "([^"]+)"/,
-    (m, v) => `name = "cloudbreak-files"\nversion = "${v}"`,
+    /name = "cloudbreak-files"\r?\nversion = "([^"]+)"/,
+    (m, v) => m.replace(/version = "[^"]+"/, `version = "${v}"`),
   ),
   jsonFile('src-tauri/tauri.conf.json', (d) => d.version, (d, v) => { d.version = v; }),
 ];

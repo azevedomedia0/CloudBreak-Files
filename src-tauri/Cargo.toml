@@ -1,6 +1,6 @@
 [package]
 name = "cloudbreak-files"
-version = "0.1.8"
+version = "0.1.9"
 description = "CloudBreak Files — multi-cloud storage with E2EE vault, photo studio, video tools, and private P2P libraries"
 authors = ["Steven Azevedo <stevenazevedodesign@gmail.com>"]
 edition = "2021"

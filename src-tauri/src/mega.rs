@@ -71,26 +71,24 @@ fn aes_block(key: &[u8; 16], block: &mut [u8; 16], encrypt: bool) {
 }
 
 fn decrypt_key_bytes(data: &[u8], key: &[u8; 16]) -> Result<Vec<u8>, String> {
-    if data.len() % 16 != 0 {
+    if !data.len().is_multiple_of(16) {
         return Err("MEGA returned a key with an unexpected length.".into());
     }
     let mut out = data.to_vec();
-    for chunk in out.chunks_exact_mut(16) {
-        let mut block = [0u8; 16];
-        block.copy_from_slice(chunk);
+    for chunk in out.as_chunks_mut::<16>().0 {
+        let mut block = *chunk;
         aes_block(key, &mut block, false);
-        chunk.copy_from_slice(&block);
+        *chunk = block;
     }
     Ok(out)
 }
 
 fn encrypt_key_bytes(data: &[u8], key: &[u8; 16]) -> Vec<u8> {
     let mut out = data.to_vec();
-    for chunk in out.chunks_exact_mut(16) {
-        let mut block = [0u8; 16];
-        block.copy_from_slice(chunk);
+    for chunk in out.as_chunks_mut::<16>().0 {
+        let mut block = *chunk;
         aes_block(key, &mut block, true);
-        chunk.copy_from_slice(&block);
+        *chunk = block;
     }
     out
 }
@@ -98,16 +96,15 @@ fn encrypt_key_bytes(data: &[u8], key: &[u8; 16]) -> Vec<u8> {
 fn cbc_crypt(data: &[u8], key: &[u8; 16], encrypt: bool) -> Vec<u8> {
     let mut out = data.to_vec();
     let mut iv = [0u8; 16];
-    for chunk in out.chunks_exact_mut(16) {
-        let mut block = [0u8; 16];
-        block.copy_from_slice(chunk);
+    for chunk in out.as_chunks_mut::<16>().0 {
+        let mut block = *chunk;
         if encrypt {
             for i in 0..16 {
                 block[i] ^= iv[i];
             }
             aes_block(key, &mut block, true);
             iv = block;
-            chunk.copy_from_slice(&block);
+            *chunk = block;
         } else {
             let cipher_block = block;
             aes_block(key, &mut block, false);
@@ -115,7 +112,7 @@ fn cbc_crypt(data: &[u8], key: &[u8; 16], encrypt: bool) -> Vec<u8> {
                 block[i] ^= iv[i];
             }
             iv = cipher_block;
-            chunk.copy_from_slice(&block);
+            *chunk = block;
         }
     }
     out
@@ -123,13 +120,10 @@ fn cbc_crypt(data: &[u8], key: &[u8; 16], encrypt: bool) -> Vec<u8> {
 
 fn bytes_to_words(data: &[u8]) -> Vec<u32> {
     let mut padded = data.to_vec();
-    while padded.len() % 4 != 0 {
+    while !padded.len().is_multiple_of(4) {
         padded.push(0);
     }
-    padded
-        .chunks_exact(4)
-        .map(|chunk| u32::from_be_bytes(chunk.try_into().unwrap()))
-        .collect()
+    padded.as_chunks::<4>().0.iter().map(|chunk| u32::from_be_bytes(*chunk)).collect()
 }
 
 fn words_to_bytes(words: &[u32]) -> Vec<u8> {
@@ -466,7 +460,7 @@ fn decrypt_name(node: &serde_json::Value, master_key: &[u8; 16]) -> Option<Strin
     let key = node_key(node, master_key)?;
     let attr_key = attribute_key(node_type, &key)?;
     let encrypted = b64_decode(node.get("a")?.as_str()?).ok()?;
-    if encrypted.len() % 16 != 0 || encrypted.is_empty() {
+    if !encrypted.len().is_multiple_of(16) || encrypted.is_empty() {
         return None;
     }
     let plain = cbc_crypt(&encrypted, &attr_key, false);
@@ -505,8 +499,8 @@ async fn list_files(
 ) -> Result<MegaSyncResult, String> {
     let account = account_info(client, endpoint, session).await?;
     let listing = api(
-        &client,
-        &endpoint,
+        client,
+        endpoint,
         Some(&session.sid),
         serde_json::json!([{"a":"f","c":1,"r":1}]),
     )
@@ -695,7 +689,7 @@ mod tests {
     fn attribute_round_trip() {
         let key = [7u8; 16];
         let mut plain = b"MEGA{\"n\":\"Notes.txt\"}".to_vec();
-        while plain.len() % 16 != 0 {
+        while !plain.len().is_multiple_of(16) {
             plain.push(0);
         }
         let encrypted = cbc_crypt(&plain, &key, true);
