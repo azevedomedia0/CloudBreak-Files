@@ -101,7 +101,7 @@ pub struct ClientConfig {
     pub redirect_port: Option<u16>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ConfigEntry {
     client_id: Option<String>,
@@ -155,6 +155,63 @@ pub fn resolve_client_config(
 fn client_config_for(app: &AppHandle, provider: &OAuthProvider) -> Option<ClientConfig> {
     let dir = app.path().app_data_dir().ok();
     resolve_client_config(provider, dir.as_deref(), &|key| std::env::var(key).ok())
+}
+
+fn validate_saved_client(provider: &OAuthProvider, client_id: &str, client_secret: Option<&str>) -> Result<(String, Option<String>), String> {
+    let client_id = client_id.trim().to_string();
+    if client_id.is_empty() || client_id.len() > 256 {
+        return Err(format!("Enter the {} client ID.", provider.name));
+    }
+    if provider.name == "Google Drive" && !client_id.ends_with(".apps.googleusercontent.com") {
+        return Err("Enter the Google Desktop client ID. It ends with .apps.googleusercontent.com.".into());
+    }
+    let client_secret = client_secret.map(str::trim).filter(|value| !value.is_empty()).map(str::to_string);
+    if let Some(secret) = &client_secret {
+        if secret.len() > 256 {
+            return Err("The client secret is too long.".into());
+        }
+    }
+    if provider.name == "Google Drive" && client_secret.is_none() {
+        return Err("Enter the Google client secret from the Desktop client.".into());
+    }
+    Ok((client_id, client_secret))
+}
+
+/// Save a provider client into `cloud_oauth.json`. Other providers already in the file are kept.
+pub fn save_client_config(
+    config_dir: &Path,
+    provider: &OAuthProvider,
+    client_id: &str,
+    client_secret: Option<&str>,
+) -> Result<(), String> {
+    let (client_id, client_secret) = validate_saved_client(provider, client_id, client_secret)?;
+    std::fs::create_dir_all(config_dir).map_err(|e| format!("Could not create the app data folder: {e}"))?;
+    let path = config_dir.join("cloud_oauth.json");
+    let mut map: HashMap<String, ConfigEntry> = match std::fs::read_to_string(&path) {
+        Ok(raw) => serde_json::from_str(&raw).map_err(|_| "cloud_oauth.json could not be read, so it was left unchanged.".to_string())?,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => HashMap::new(),
+        Err(err) => return Err(format!("Could not read cloud_oauth.json: {err}")),
+    };
+    let previous = map.remove(provider.config_key).unwrap_or_default();
+    map.insert(
+        provider.config_key.to_string(),
+        ConfigEntry {
+            client_id: Some(client_id),
+            client_secret: client_secret.or(previous.client_secret),
+            redirect_port: previous.redirect_port,
+        },
+    );
+    let raw = serde_json::to_string_pretty(&map).map_err(|e| e.to_string())?;
+    let tmp = config_dir.join("cloud_oauth.json.tmp");
+    std::fs::write(&tmp, raw).map_err(|e| format!("Could not save the Google client: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("Could not protect cloud_oauth.json: {e}"))?;
+    }
+    std::fs::rename(&tmp, &path).map_err(|e| format!("Could not save the Google client: {e}"))?;
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -538,6 +595,22 @@ pub fn cloud_oauth_cancel(state: State<'_, OAuthState>) {
     state.cancel.notify_waiters();
 }
 
+/// Store the OAuth client the sign-in dialog collected. The secret is written to the app data folder and is not returned.
+#[tauri::command]
+pub async fn cloud_oauth_save_client(
+    app: AppHandle,
+    provider: String,
+    client_id: String,
+    client_secret: Option<String>,
+) -> Result<(), String> {
+    blocking::run(move || {
+        let provider = provider_by_name(&provider).ok_or_else(|| format!("{provider} does not support OAuth sign-in"))?;
+        let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+        save_client_config(&dir, provider, &client_id, client_secret.as_deref())
+    })
+    .await
+}
+
 /// The sign-in page must be one of the provider's own hosts; the browser is never pointed anywhere else.
 fn is_provider_url(url: &Url) -> bool {
     use crate::cloud_http::is_provider_api_url;
@@ -572,10 +645,13 @@ pub async fn cloud_oauth_connect(
     let provider = provider_by_name(&provider).ok_or_else(|| format!("{provider} does not support OAuth sign-in"))?;
     let config = client_config_for(&app, provider).ok_or_else(|| {
         format!(
-            "{} sign-in is not configured. Set {}_CLIENT_ID (see docs/cloud-accounts.md) or paste an access token instead.",
+            "{} sign-in is not configured. Enter the client ID in the sign-in dialog, or set {}_CLIENT_ID.",
             provider.name, provider.env_prefix
         )
     })?;
+    if provider.name == "Google Drive" && config.client_secret.is_none() {
+        return Err("Google sign-in needs the Desktop client secret as well as the client ID.".into());
+    }
 
     {
         let mut active = state.active.lock();
@@ -815,6 +891,26 @@ mod tests {
 
         assert!(resolve_client_config(provider_by_name("Dropbox").unwrap(), Some(&dir), &none).is_none());
         assert!(resolve_client_config(google(), None, &none).is_none());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn saved_google_client_is_read_back_and_bad_ids_are_refused() {
+        let dir = std::env::temp_dir().join(format!("cb-oauth-save-{}", random_token(6)));
+        let google = google();
+        assert!(save_client_config(&dir, google, "not-a-google-id", Some("secret")).is_err());
+        assert!(save_client_config(&dir, google, "123.apps.googleusercontent.com", None).is_err());
+        save_client_config(
+            &dir,
+            google,
+            "1234567890-abcdef.apps.googleusercontent.com",
+            Some("desktop-secret"),
+        )
+        .unwrap();
+        let none = |_: &str| None;
+        let cfg = resolve_client_config(google, Some(&dir), &none).unwrap();
+        assert_eq!(cfg.client_id, "1234567890-abcdef.apps.googleusercontent.com");
+        assert_eq!(cfg.client_secret.as_deref(), Some("desktop-secret"));
         std::fs::remove_dir_all(dir).ok();
     }
 

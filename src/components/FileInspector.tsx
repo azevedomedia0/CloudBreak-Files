@@ -539,7 +539,7 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
                 <button
                   type="button"
                   onClick={() => onEditPhoto(file)}
-                  className="col-span-2 h-9 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 text-cyan-300 flex items-center justify-center gap-1.5 text-xs font-medium transition-all shadow-xs cursor-pointer"
+                  className="inspector-light-ink col-span-2 h-9 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 text-cyan-300 flex items-center justify-center gap-1.5 text-xs font-medium transition-all shadow-xs cursor-pointer"
                   title="Edit Photo"
                   aria-label="Edit Photo"
                 >
@@ -610,7 +610,7 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
                     if (isEditableDocument(file)) onOpenDocument(file);
                     else onEditPhoto(file);
                   }}
-                  className="col-span-2 h-9 rounded-lg bg-[#c45c26]/18 hover:bg-[#c45c26]/28 border border-[#e07a45]/40 text-[#e8a070] flex items-center justify-center gap-1.5 text-xs font-medium transition-all shadow-xs cursor-pointer"
+                  className={`${isPdfDocument(file) ? 'inspector-light-ink ' : ''}col-span-2 h-9 rounded-lg bg-[#c45c26]/18 hover:bg-[#c45c26]/28 border border-[#e07a45]/40 text-[#e8a070] flex items-center justify-center gap-1.5 text-xs font-medium transition-all shadow-xs cursor-pointer`}
                   title={
                     isPdfDocument(file) ? 'Open document'
                       : isEditableDocument(file) ? 'Edit document'
@@ -657,7 +657,7 @@ export const FileInspector: React.FC<FileInspectorProps> = ({
                 className={`col-span-4 h-9 rounded-lg flex items-center justify-center gap-1.5 text-xs font-medium transition-all shadow-xs cursor-pointer border ${
                   file.encryption.isEncrypted
                     ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/30 text-emerald-300'
-                    : 'bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-400/30 text-cyan-300'
+                    : 'inspector-light-ink bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-400/30 text-cyan-300'
                 }`}
                 title={file.encryption.isEncrypted ? 'Decrypt with vault session key' : 'Encrypt with vault session key'}
               >

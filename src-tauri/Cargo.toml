@@ -1,6 +1,6 @@
 [package]
 name = "cloudbreak-files"
-version = "0.1.7"
+version = "0.1.8"
 description = "CloudBreak Files — multi-cloud storage with E2EE vault, photo studio, video tools, and private P2P libraries"
 authors = ["Steven Azevedo <stevenazevedodesign@gmail.com>"]
 edition = "2021"
@@ -22,6 +22,8 @@ trash = "5"
 
 # Cryptography (AES-256-GCM & PBKDF2 & SHA-256)
 aes-gcm = "0.10"
+aes = "0.8"
+num-bigint = "0.4"
 pbkdf2 = "0.13"
 sha2 = "0.11"
 hmac = "0.13"
@@ -71,4 +73,6 @@ opt-level = 3
 [profile.dev.package.hmac]
 opt-level = 3
 [profile.dev.package.aes-gcm]
+opt-level = 3
+[profile.dev.package.aes]
 opt-level = 3

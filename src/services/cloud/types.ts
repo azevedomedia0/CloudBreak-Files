@@ -10,10 +10,10 @@ export type CloudProviderKind =
   | 'Nextcloud';
 
 /**
- * Providers CloudBreak can list their name for but cannot connect to. MEGA's login and file crypto
- * need the MEGA client SDK, which is not integrated (see docs/cloud-accounts.md).
+ * Providers CloudBreak can list by name but cannot connect to.
+ * MEGA signs in with the account email and password (see docs/cloud-accounts.md).
  */
-export const UNSUPPORTED_PROVIDERS: readonly CloudProviderKind[] = ['MEGA Drive'];
+export const UNSUPPORTED_PROVIDERS: readonly CloudProviderKind[] = [];
 
 export function isProviderSupported(provider: CloudProviderKind): boolean {
   return !UNSUPPORTED_PROVIDERS.includes(provider);

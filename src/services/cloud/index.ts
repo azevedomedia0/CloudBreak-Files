@@ -4,6 +4,7 @@ import { googleDriveAdapter, syncGoogleDrive, testGoogleDrive } from './adapters
 import { nextcloudAdapter, syncNextcloud, testNextcloud } from './adapters/nextcloud';
 import { oneDriveAdapter, syncOneDrive, testOneDrive } from './adapters/oneDrive';
 import { credentialStore } from './credentials';
+import { clearMegaBrowserSession, megaCredentials, syncMega, testMega } from './mega';
 import { cloudOAuth } from './oauth';
 import { fileItemFromEntry, mapRemoteEntries, MappedCloudLibrary } from './mapRemote';
 import { CloudProviderId as AccountId, FileItem, FolderItem, RemoteRef } from '../../types';
@@ -33,9 +34,17 @@ export type { UploadSource, TransferContext } from './types';
 export { transferStore } from './transfers';
 export type { TransferJob } from './transfers';
 
-const MEGA_UNSUPPORTED = 'MEGA is not supported yet. CloudBreak cannot sign in to MEGA or read its encrypted files.';
+function megaInput(creds: ProviderCredentials, mfa?: string) {
+  return {
+    email: creds.username || '',
+    password: creds.password,
+    mfa,
+    endpoint: creds.endpoint,
+    hasSecret: creds.hasSecret,
+  };
+}
 
-async function testWith(creds: ProviderCredentials): Promise<ProviderAccountInfo> {
+async function testWith(creds: ProviderCredentials, mfa?: string): Promise<ProviderAccountInfo> {
   switch (creds.provider) {
     case 'Google Drive':
       return testGoogleDrive(creds);
@@ -44,13 +53,13 @@ async function testWith(creds: ProviderCredentials): Promise<ProviderAccountInfo
     case 'OneDrive':
       return testOneDrive(creds);
     case 'MEGA Drive':
-      throw new Error(MEGA_UNSUPPORTED);
+      return testMega(megaInput(creds, mfa));
     case 'Nextcloud':
       return testNextcloud(creds);
   }
 }
 
-async function syncWith(creds: ProviderCredentials): Promise<ProviderSyncResult> {
+async function syncWith(creds: ProviderCredentials, mfa?: string): Promise<ProviderSyncResult> {
   switch (creds.provider) {
     case 'Google Drive':
       return syncGoogleDrive(creds);
@@ -59,7 +68,7 @@ async function syncWith(creds: ProviderCredentials): Promise<ProviderSyncResult>
     case 'OneDrive':
       return syncOneDrive(creds);
     case 'MEGA Drive':
-      throw new Error(MEGA_UNSUPPORTED);
+      return syncMega(megaInput(creds, mfa));
     case 'Nextcloud':
       return syncNextcloud(creds);
   }
@@ -171,18 +180,41 @@ export const cloudService = {
     return credentialStore.get(accountId);
   },
 
-  async testConnection(creds: ProviderCredentials): Promise<ProviderAccountInfo> {
-    return testWith(creds);
+  async testConnection(creds: ProviderCredentials & { mfa?: string }): Promise<ProviderAccountInfo> {
+    return testWith(creds, creds.mfa);
   },
 
   async connectAndSync(input: Omit<ProviderCredentials, 'updatedAt' | 'accountId'> & {
     accountId?: CloudProviderId;
+    mfa?: string;
   }): Promise<{
     accountId: CloudProviderId;
     info: ProviderAccountInfo;
     library: MappedCloudLibrary;
   }> {
     const accountId = input.accountId || accountIdForProvider(input.provider);
+    if (input.provider === 'MEGA Drive') {
+      const saved = credentialStore.get(accountId);
+      const email = input.username?.trim() || saved?.username || '';
+      const password = input.password?.trim() || undefined;
+      const result = await syncMega({
+        email,
+        password,
+        mfa: input.mfa,
+        endpoint: input.endpoint || defaultEndpoint('MEGA Drive'),
+        hasSecret: saved?.hasSecret,
+      });
+      if (credentialStore.usesKeychain()) {
+        await credentialStore.reload();
+      } else {
+        await credentialStore.save(megaCredentials({ email, endpoint: input.endpoint }));
+      }
+      return {
+        accountId,
+        info: result.account,
+        library: mapRemoteEntries(accountId, result.entries),
+      };
+    }
     const saved = credentialStore.get(accountId);
     const sameProvider = saved?.provider === input.provider ? saved : null;
     const typedToken = input.accessToken?.trim() || undefined;
@@ -204,7 +236,7 @@ export const cloudService = {
       updatedAt: new Date().toISOString(),
     };
 
-    const result = await syncWith(creds);
+    const result = await syncWith(creds, input.mfa);
     await credentialStore.save(creds);
     const library = mapRemoteEntries(accountId, result.entries);
 
@@ -249,6 +281,7 @@ export const cloudService = {
 
   async disconnect(accountId: CloudProviderId): Promise<void> {
     await credentialStore.remove(accountId);
+    if (accountId === 'cloudflare_r2') clearMegaBrowserSession();
   },
 
   /** Load credentials from the OS keychain (desktop) or localStorage (browser). */
@@ -257,6 +290,6 @@ export const cloudService = {
   },
 
   providerKinds(): CloudProviderKind[] {
-    return ['Google Drive', 'Dropbox', 'OneDrive', 'Nextcloud'];
+    return ['Google Drive', 'Dropbox', 'OneDrive', 'MEGA Drive', 'Nextcloud'];
   },
 };

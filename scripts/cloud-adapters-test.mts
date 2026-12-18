@@ -510,17 +510,17 @@ await test('transfer store tracks progress, errors and cancellation', async () =
   stop();
 });
 
-await test('MEGA is reported as unsupported and never connects', async () => {
+await test('MEGA sign-in asks for a password before contacting MEGA', async () => {
   const { cloudService } = await import('../src/services/cloud/index.ts');
-  assert.equal(types.isProviderSupported('MEGA Drive'), false);
+  assert.equal(types.isProviderSupported('MEGA Drive'), true);
   assert.equal(types.isProviderSupported('Dropbox'), true);
-  assert.ok(!cloudService.providerKinds().includes('MEGA Drive'));
+  assert.ok(cloudService.providerKinds().includes('MEGA Drive'));
   reset(() => ok({}));
   await assert.rejects(
-    () => cloudService.connectAndSync({ provider: 'MEGA Drive', username: 'a@b.c', password: 'pw' }),
-    /MEGA is not supported yet/,
+    () => cloudService.connectAndSync({ provider: 'MEGA Drive', username: 'a@b.c' }),
+    /Enter the MEGA password first/,
   );
-  assert.equal(sent.length, 0, 'no request may be sent for MEGA');
+  assert.equal(sent.length, 0, 'a missing password must not call the cloud proxy');
   assert.equal(cloudService.supportsFileOps('cloudflare_r2'), false);
 });
 

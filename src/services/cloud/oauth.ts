@@ -50,4 +50,14 @@ export const cloudOAuth = {
     if (!isTauri()) return;
     await invoke('cloud_oauth_cancel').catch(() => undefined);
   },
+
+  /** Save the Google Desktop client so the next sign-in can open Google. The secret stays in the app data folder. */
+  async saveClient(provider: CloudProviderKind, clientId: string, clientSecret: string): Promise<void> {
+    if (!isTauri()) throw new Error('Google sign-in needs the desktop app.');
+    try {
+      await invoke('cloud_oauth_save_client', { provider, clientId, clientSecret });
+    } catch (err) {
+      throw new Error(message(err));
+    }
+  },
 };

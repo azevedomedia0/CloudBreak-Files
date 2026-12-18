@@ -617,8 +617,9 @@ dependencies = [
 
 [[package]]
 name = "cloudbreak-files"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
+ "aes",
  "aes-gcm",
  "base64 0.22.1",
  "chrono",
@@ -630,6 +631,7 @@ dependencies = [
  "image",
  "keyring",
  "libc",
+ "num-bigint",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",

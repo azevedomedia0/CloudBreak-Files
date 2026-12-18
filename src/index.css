@@ -1146,3 +1146,8 @@ html[data-theme="light"] [class*="bg-lime-500/"],
 html[data-theme="light"] [class*="bg-cyan-500/"] {
   --tw-bg-opacity: 0.22;
 }
+
+html[data-theme="light"] .inspector-light-ink,
+html[data-theme="light"] .inspector-light-ink:hover {
+  color: #0E0E12;
+}

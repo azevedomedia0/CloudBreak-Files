@@ -119,7 +119,6 @@ export function useCloudAccounts({
         await desktopScanReady;
         await cloudService.hydrateCredentials();
         if (cancelled) return;
-        // MEGA cannot be connected, so a saved MEGA login is useless. Delete it rather than keep a password around.
         const unsupported = credentialStore.list().filter(c => !isProviderSupported(c.provider));
         for (const creds of unsupported) await cloudService.disconnect(creds.accountId);
         if (unsupported.length) {

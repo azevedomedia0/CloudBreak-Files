@@ -40,6 +40,7 @@ function asProviderKind(provider: string): CloudProviderKind | null {
     || provider === 'Dropbox'
     || provider === 'OneDrive'
     || provider === 'Nextcloud'
+    || provider === 'MEGA Drive'
   ) {
     return provider;
   }
@@ -67,6 +68,7 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
       || (kind ? defaultEndpoint(kind) : ''),
   );
   const [username, setUsername] = useState(existing?.username || '');
+  const [mfa, setMfa] = useState('');
   // Credentials are never pre-filled from secrets. Enter a real token or app password here.
   const [apiKey, setApiKey] = useState('');
   const [autoSync, setAutoSync] = useState(true);
@@ -77,6 +79,8 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
   const [oauthStatus, setOauthStatus] = useState<OAuthProviderStatus[]>([]);
   const [isSigningIn, setIsSigningIn] = useState(false);
+  const [googleClientId, setGoogleClientId] = useState('');
+  const [googleClientSecret, setGoogleClientSecret] = useState('');
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -100,6 +104,7 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
       setServerEndpoint(account.endpoint || saved?.endpoint || (nextKind ? defaultEndpoint(nextKind) : ''));
       setUsername(saved?.username || '');
       setApiKey('');
+      setMfa('');
       setActiveTab('integration');
       setTestResult('idle');
       setTestError(null);
@@ -127,6 +132,7 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
         ? (username.trim() || accountEmail.trim())
         : undefined,
       password: kind === 'Nextcloud' || kind === 'MEGA Drive' ? (tokenOrPass || undefined) : undefined,
+      mfa: kind === 'MEGA Drive' ? (mfa.trim() || undefined) : undefined,
       updatedAt: new Date().toISOString(),
     };
   };
@@ -187,13 +193,24 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
   };
 
   const oauthInfo = kind ? oauthStatus.find(p => p.provider === kind) : undefined;
-  const canSignIn = Boolean(kind && supportsOAuth(kind) && cloudOAuth.available() && oauthInfo?.configured);
+  const googleConfigured = Boolean(oauthInfo?.configured);
+  const canSignIn = Boolean(
+    kind && supportsOAuth(kind) && cloudOAuth.available() && (kind === 'Google Drive' || oauthInfo?.configured),
+  );
 
   const handleSignInAgain = async () => {
     if (!kind) return;
     setIsSigningIn(true);
     setTestError(null);
     try {
+      if (kind === 'Google Drive' && !googleConfigured) {
+        if (!googleClientId.trim() || !googleClientSecret.trim()) {
+          throw new Error('Enter the Google client ID and client secret first.');
+        }
+        await cloudOAuth.saveClient('Google Drive', googleClientId, googleClientSecret);
+        setOauthStatus(await cloudOAuth.providers());
+        setGoogleClientSecret('');
+      }
       const { accountId, info, library } = await cloudService.signInWithOAuth(kind);
       const saved = credentialStore.get(accountId);
       const updated: CloudAccount = {
@@ -311,10 +328,10 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
                   </div>
                   <p className="text-[11px] text-neutral-400 mt-0.5 leading-relaxed">
                     {account.provider === 'Nextcloud' && 'Connected via federated WebDAV protocol with self-hosted storage cluster support.'}
-                    {account.provider === 'Google Drive' && 'Connected via Google Cloud OAuth 2.0 with Drive Rest API v3 integration.'}
+                    {account.provider === 'Google Drive' && 'Sign in with Google. CloudBreak keeps the OAuth tokens in the system keychain and renews them.'}
                     {account.provider === 'Dropbox' && 'Connected via Dropbox Studio App Gateway with realtime webhook event listening.'}
                     {account.provider === 'OneDrive' && 'Connected via Microsoft Graph Drive API with multi-tenant Azure AD security.'}
-                    {account.provider === 'MEGA Drive' && 'MEGA is not supported yet. CloudBreak cannot sign in to MEGA or read its encrypted files.'}
+                    {account.provider === 'MEGA Drive' && 'Sign in with the MEGA email and password. CloudBreak keeps the session and does not save the password.'}
                   </p>
                 </div>
               </div>
@@ -331,6 +348,25 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
                       ? 'The saved sign-in expired or was revoked and could not be renewed. Sign in again to keep using this account.'
                       : 'Sign in through your browser so the account renews itself. Pasted access tokens expire in about an hour.'}
                   </p>
+                  {kind === 'Google Drive' && !googleConfigured && (
+                    <div className="space-y-2">
+                      <input
+                        value={googleClientId}
+                        onChange={e => setGoogleClientId(e.target.value)}
+                        placeholder="Google client ID (….apps.googleusercontent.com)"
+                        autoComplete="off"
+                        className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-sky-500 font-mono text-[11px]"
+                      />
+                      <input
+                        type="password"
+                        value={googleClientSecret}
+                        onChange={e => setGoogleClientSecret(e.target.value)}
+                        placeholder="Google client secret"
+                        autoComplete="off"
+                        className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-sky-500 font-mono text-[11px]"
+                      />
+                    </div>
+                  )}
                   {canSignIn ? (
                     <button
                       type="button"
@@ -339,13 +375,15 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
                       className="px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-2 disabled:opacity-60 cursor-pointer"
                     >
                       {isSigningIn ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-                      {isSigningIn ? 'Waiting for the browser…' : account.needsReconnect ? 'Sign in again' : 'Sign in with browser'}
+                      {isSigningIn ? 'Waiting for Google…' : kind === 'Google Drive' ? (account.needsReconnect ? 'Sign in with Google again' : 'Sign in with Google') : account.needsReconnect ? 'Sign in again' : 'Sign in with browser'}
                     </button>
                   ) : (
                     <p className="text-[11px] text-amber-200/80">
-                      {cloudOAuth.available() && oauthInfo
-                        ? `Browser sign-in is not set up in this build. Set ${oauthInfo.envVar} (see docs/cloud-accounts.md), or paste a new access token below.`
-                        : 'Browser sign-in needs the desktop app. Paste a new access token below.'}
+                      {kind === 'Google Drive'
+                        ? 'Google sign-in finishes in the desktop app, which receives the browser redirect.'
+                        : cloudOAuth.available() && oauthInfo
+                          ? `Browser sign-in is not set up in this build. Set ${oauthInfo.envVar} (see docs/cloud-accounts.md), or paste a new access token below.`
+                          : 'Browser sign-in needs the desktop app. Paste a new access token below.'}
                     </p>
                   )}
                 </div>
@@ -377,14 +415,9 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
                 />
               </div>
 
-              {account.provider === 'MEGA Drive' ? (
-                <div className="p-3.5 rounded-xl bg-amber-500/5 border border-amber-500/30 text-[11px] text-amber-100/90 leading-relaxed">
-                  MEGA is not supported yet, so this entry is not connected to MEGA. Signing in and reading MEGA's encrypted files needs MEGA's own client code,
-                  which CloudBreak does not include. Disconnect to remove it.
-                </div>
-              ) : (
               <>
               {/* Provider Endpoint / WebDAV URL */}
+              {account.provider !== 'MEGA Drive' && (
               <div>
                 <label htmlFor="CloudProviderIntegrationModal-field-3" className="text-xs font-medium text-neutral-300 block mb-1.5">
                   {account.provider === 'Nextcloud' ? 'WebDAV Server Endpoint URL' : 'API Gateway Endpoint'}
@@ -396,17 +429,18 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
                   className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-sky-500 font-mono text-[11px]"
                 />
               </div>
+              )}
 
-              {account.provider === 'Nextcloud' && (
+              {(account.provider === 'Nextcloud' || account.provider === 'MEGA Drive') && (
                 <div>
                   <label htmlFor="CloudProviderIntegrationModal-field-4" className="text-xs font-medium text-neutral-300 block mb-1.5">
-                    WebDAV Username
+                    {account.provider === 'MEGA Drive' ? 'MEGA email' : 'WebDAV Username'}
                   </label>
                   <input id="CloudProviderIntegrationModal-field-4"
                     type="text"
                     value={username}
                     onChange={e => setUsername(e.target.value)}
-                    placeholder="username"
+                    placeholder={account.provider === 'MEGA Drive' ? 'you@example.com' : 'username'}
                     className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-sky-500 font-sans"
                   />
                 </div>
@@ -418,14 +452,16 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
                   <label className="text-xs font-medium text-neutral-300 block mb-1.5">
                     {account.provider === 'Nextcloud'
                       ? 'App Password'
-                      : 'Access token (fallback, cannot be renewed)'}
+                      : account.provider === 'MEGA Drive'
+                        ? 'MEGA password'
+                        : 'Access token (fallback, cannot be renewed)'}
                   </label>
                   <div className="relative">
                     <input
                       type="password"
                       value={apiKey}
                       onChange={e => setApiKey(e.target.value)}
-                      placeholder={existing?.hasSecret ? 'Leave blank to keep saved credentials' : 'Paste a token or password'}
+                      placeholder={existing?.hasSecret ? 'Leave blank to keep the saved sign-in' : account.provider === 'MEGA Drive' ? 'MEGA password' : 'Paste a token or password'}
                       autoComplete="off"
                       className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-sky-500 font-mono text-[11px] pr-10"
                     />
@@ -439,6 +475,22 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
                 </div>
                 {isTokenProvider(account.provider) && <AccessTokenGuide provider={account.provider} />}
               </div>
+
+              {account.provider === 'MEGA Drive' && (
+                <div>
+                  <label htmlFor="CloudProviderIntegrationModal-mfa" className="text-xs font-medium text-neutral-300 block mb-1.5">
+                    Authenticator code
+                  </label>
+                  <input id="CloudProviderIntegrationModal-mfa"
+                    inputMode="numeric"
+                    value={mfa}
+                    onChange={e => setMfa(e.target.value)}
+                    placeholder="Only if the account uses two-factor sign-in"
+                    autoComplete="one-time-code"
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-lg px-3 py-2 text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-sky-500 font-sans"
+                  />
+                </div>
+              )}
 
               {/* Test Connection Button */}
               <div className="pt-1 flex flex-col gap-2">
@@ -473,7 +525,6 @@ export const CloudProviderIntegrationModal: React.FC<CloudProviderIntegrationMod
                 )}
               </div>
               </>
-              )}
             </div>
           )}
 

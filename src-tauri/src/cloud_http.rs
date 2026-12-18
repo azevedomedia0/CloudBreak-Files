@@ -3,7 +3,7 @@
 //! The web view is a large trust boundary, so this is not a general HTTP client. A request is
 //! refused unless all of the following hold:
 //! - the URL is `https` with a domain name (no IP literals, no embedded credentials);
-//! - the host is a known provider API host (Google, Dropbox, Microsoft, MEGA) or a Nextcloud host
+//! - the host is a known provider API host (Google, Dropbox, Microsoft) or a Nextcloud host
 //!   the user approved in a native dialog (`cloud_approve_host`);
 //! - the host resolves only to public addresses (loopback, private, link-local, CGNAT and other
 //!   special-use ranges are refused at connect time, which also covers DNS rebinding);

@@ -21,6 +21,7 @@ A pasted access token still works as a fallback. It cannot be renewed, so a 401 
 ## Register the OAuth apps
 
 CloudBreak ships no client IDs. Register your own app with each provider and give the app its client ID.
+For Google Drive, the Connect dialog asks for the Desktop client ID and client secret when they are not already configured, then saves them in `cloud_oauth.json`.
 Client IDs are read from, in this order:
 
 1. Environment variables when the app starts: `CLOUDBREAK_GOOGLE_CLIENT_ID`, `CLOUDBREAK_DROPBOX_CLIENT_ID`,
@@ -48,7 +49,7 @@ that it issues for Desktop clients in the token request, and it is not a real se
    scope: while the app is in "Testing" only listed test users can sign in and refresh tokens expire after 7 days.
    Publishing for everyone needs Google's verification.
 3. Credentials → **Create OAuth client ID** → application type **Desktop app**. Google accepts any loopback port.
-4. Set `CLOUDBREAK_GOOGLE_CLIENT_ID` and `CLOUDBREAK_GOOGLE_CLIENT_SECRET`.
+4. Paste the client ID and client secret into **Sign in with Google**, or set `CLOUDBREAK_GOOGLE_CLIENT_ID` and `CLOUDBREAK_GOOGLE_CLIENT_SECRET`.
 
 ### Dropbox
 
@@ -98,18 +99,17 @@ Local files use the separate streaming format (`CBSTRM01`); uploading those is n
 
 ## MEGA
 
-MEGA is **not supported**. The Connect dialog lists it as "Not supported yet" and cannot select it. The previous code
-only sent a pre-login request and showed a placeholder "Cloud Drive" folder, which made MEGA look connected.
-That is removed, and a MEGA login saved by an older version is deleted from the keychain at launch.
+MEGA has no OAuth. The Connect dialog asks for the MEGA email, the password, and an authenticator code when the
+account uses two-factor sign-in. CloudBreak derives the account key (PBKDF2-HMAC-SHA512 for current accounts, the
+legacy scheme for older ones), opens a session, and decrypts file names so the account can be listed.
 
-Why: MEGA has no OAuth. Signing in means deriving the account key from the password on the client (PBKDF2 for
-newer accounts, a legacy scheme for old ones), handling 2FA, and then decrypting every file name and every file with
-per-node keys. `megajs` (MIT, about 1 MB) does this, but it talks to MEGA's API and storage servers itself, outside
-`cloud_http`, so the webview CSP blocks it and the host allowlist would not cover it. Routing it through Rust means
-patching its transport and allowing wildcard storage hosts. None of it can be tested here without a real MEGA
-account, and a half-working client that holds the user's MEGA password is worse than none.
-To add it later: bring the crypto into Rust or patch `megajs` to use `cloud_http`, add the MEGA hosts to
-`cloud_hosts.rs`, and add an adapter beside the others.
+On the desktop app this runs in Rust (`src-tauri/src/mega.rs`) and talks only to `mega.co.nz` over HTTPS. The
+session id and the master key are stored in the OS keychain. The password is not stored. The general `cloud_http`
+proxy still refuses MEGA hosts, so the webview cannot use that proxy to reach MEGA. The browser preview uses the
+same protocol in `src/services/cloud/mega.ts` and keeps the session in memory until the page reloads.
+
+Upload, download, rename and delete are not wired up yet. A failed sign-in shows MEGA's own rejection. A successful
+listing needs a real MEGA account.
 
 ## Network allowlist
 

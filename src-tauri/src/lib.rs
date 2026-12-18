@@ -9,6 +9,7 @@ pub mod crypto;
 pub mod vault_keyring;
 pub mod jobs;
 pub mod local_fs;
+pub mod mega;
 pub mod macos_full_disk_access;
 #[cfg(target_os = "macos")]
 pub mod macos_local_network;
@@ -103,6 +104,11 @@ pub fn run() {
             cloud_oauth::cloud_oauth_providers,
             cloud_oauth::cloud_oauth_connect,
             cloud_oauth::cloud_oauth_cancel,
+            cloud_oauth::cloud_oauth_save_client,
+            mega::mega_sign_in,
+            mega::mega_test,
+            mega::mega_resume,
+            mega::mega_resume_test,
             cloud_transfer::cloud_http_chunk,
             cloud_transfer::cloud_http_download,
             cloud_transfer::cloud_transfer_cancel,
