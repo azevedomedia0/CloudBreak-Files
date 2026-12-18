@@ -10,6 +10,7 @@ import { PhotoNav, PhotoNavArrows } from './PhotoNavArrows';
 import { EditPhotoIcon } from './file-browser/EditPhotoIcon';
 import { logError, logWarn, reportUserError } from '../utils/logger';
 import { useDialogA11y } from '../a11y/useDialogA11y';
+import { isTauri } from '@tauri-apps/api/core';
 
 interface PhotoEditorModalProps {
   file: FileItem;
@@ -757,508 +758,504 @@ export const PhotoEditorModal: React.FC<PhotoEditorModalProps> = ({
   return (
     <div
       {...dialogProps}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-2 sm:p-4"
+      className="fixed inset-0 z-50 flex flex-col w-screen h-screen bg-neutral-900 overflow-hidden"
     >
-      <div className="app-modal-panel relative flex flex-col w-full h-[95vh] max-w-7xl bg-neutral-900 border border-neutral-800 rounded-xl overflow-hidden shadow-2xl">
-        
-        {/* Top Header */}
-        <div className="flex items-center justify-between px-5 py-3 border-b border-neutral-800 bg-neutral-950/80">
-          <div className="flex items-center gap-3">
-            <div className="p-1.5 rounded-lg bg-cyan-500/10 text-cyan-400">
-              <EditPhotoIcon className="w-5 h-5" title="Photo Studio" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 id={titleId} className="text-sm font-semibold text-neutral-100 truncate max-w-md">
-                  {file.name}
-                </h2>
-              </div>
-              <p className="text-xs text-neutral-500">
-                Studio Grading Suite · {file.photoExif?.dimensions?.width || '4K'}×{file.photoExif?.dimensions?.height || 'HD'} · {file.photoExif?.camera || 'Pro RAW'}
-              </p>
-            </div>
+      {/* Top Header */}
+      <div className={`shrink-0 flex items-center justify-between py-3 border-b border-neutral-800 bg-neutral-950/80 ${isTauri() ? 'pl-[76px] pr-5' : 'px-5'}`}>
+        <div className="flex items-center gap-3">
+          <div className="p-1.5 rounded-lg bg-cyan-500/10 text-cyan-400">
+            <EditPhotoIcon className="w-5 h-5" title="Photo Studio" />
           </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={resetAdjustments}
-              title="Reset adjustments"
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors bg-transparent text-neutral-300 hover:text-neutral-100"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={undo}
-              disabled={!canUndo}
-              title="Undo (Ctrl+Z)"
-              aria-label="Undo"
-              className="flex items-center justify-center p-1.5 text-neutral-400 hover:text-neutral-200 bg-neutral-800/50 border border-neutral-700/60 rounded-lg hover:bg-neutral-800 disabled:opacity-40 disabled:pointer-events-none"
-            >
-              <Undo2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={redo}
-              disabled={!canRedo}
-              title="Redo (Ctrl+Shift+Z)"
-              aria-label="Redo"
-              className="flex items-center justify-center p-1.5 text-neutral-400 hover:text-neutral-200 bg-neutral-800/50 border border-neutral-700/60 rounded-lg hover:bg-neutral-800 disabled:opacity-40 disabled:pointer-events-none"
-            >
-              <Redo2 className="w-3.5 h-3.5" />
-            </button>
-
-            <button
-              onClick={handleSaveAsVersion}
-              disabled={isProcessing}
-              className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-neutral-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg transition-colors shadow-lg shadow-cyan-500/20 disabled:opacity-50"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>Save Changes</span>
-            </button>
-
-            <button aria-label="Close"
-              onClick={onClose}
-              className="p-1.5 text-neutral-400 hover:text-neutral-200 hover:bg-neutral-800 rounded-lg ml-2"
-            >
-              <X className="w-5 h-5" />
-            </button>
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 id={titleId} className="text-sm font-semibold text-neutral-100 truncate max-w-md">
+                {file.name}
+              </h2>
+            </div>
+            <p className="text-xs text-neutral-500">
+              Studio Grading Suite · {file.photoExif?.dimensions?.width || '4K'}×{file.photoExif?.dimensions?.height || 'HD'} · {file.photoExif?.camera || 'Pro RAW'}
+            </p>
           </div>
         </div>
 
-        {/* Status Toast */}
-        {statusMessage && (
-          <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 px-4 py-2 bg-neutral-950 border border-cyan-500/40 rounded-lg shadow-xl text-xs font-medium text-cyan-300 flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-cyan-400 animate-spin" />
-            <span>{statusMessage}</span>
-          </div>
-        )}
-
-        {/* Main Body */}
-        <div className="flex flex-1 overflow-hidden">
-          
-          {/* Canvas Viewport Area */}
-          <div
-            ref={stageRef}
-            className="flex-1 flex flex-col items-center justify-center p-4 bg-neutral-950/60 relative overflow-hidden select-none"
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={resetAdjustments}
+            title="Reset adjustments"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-colors bg-transparent text-neutral-300 hover:text-neutral-100"
           >
-            {photoNav && <PhotoNavArrows nav={photoNav} />}
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reset</span>
+          </button>
 
-            {/* Canvas Container with dynamic zoom */}
-            <div
-              className="flex items-center justify-center w-full h-full transition-transform duration-100 ease-out"
-              style={{ transform: `scale(${zoomLevel / 100})` }}
-            >
-              <div className="relative inline-block max-w-full max-h-full">
-                <canvas
-                  ref={canvasRef}
-                  className="max-w-full max-h-full object-contain rounded shadow-2xl border border-neutral-800/80 block"
+          <button
+            type="button"
+            onClick={undo}
+            disabled={!canUndo}
+            title="Undo (Ctrl+Z)"
+            aria-label="Undo"
+            className="flex items-center justify-center p-1.5 text-neutral-400 hover:text-neutral-200 bg-neutral-800/50 border border-neutral-700/60 rounded-lg hover:bg-neutral-800 disabled:opacity-40 disabled:pointer-events-none"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={redo}
+            disabled={!canRedo}
+            title="Redo (Ctrl+Shift+Z)"
+            aria-label="Redo"
+            className="flex items-center justify-center p-1.5 text-neutral-400 hover:text-neutral-200 bg-neutral-800/50 border border-neutral-700/60 rounded-lg hover:bg-neutral-800 disabled:opacity-40 disabled:pointer-events-none"
+          >
+            <Redo2 className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            onClick={handleSaveAsVersion}
+            disabled={isProcessing}
+            className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-neutral-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg transition-colors shadow-lg shadow-cyan-500/20 disabled:opacity-50"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>Save Changes</span>
+          </button>
+
+          <button aria-label="Close"
+            onClick={onClose}
+            className="p-1.5 text-neutral-400 hover:text-neutral-200 hover:bg-neutral-800 rounded-lg ml-2"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Status Toast */}
+      {statusMessage && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 px-4 py-2 bg-neutral-950 border border-cyan-500/40 rounded-lg shadow-xl text-xs font-medium text-cyan-300 flex items-center gap-2">
+          <Sparkles className="w-4 h-4 text-cyan-400 animate-spin" />
+          <span>{statusMessage}</span>
+        </div>
+      )}
+
+      {/* Main Body */}
+      <div className="flex flex-1 min-h-0 overflow-hidden">
+        
+        {/* Canvas Viewport Area */}
+        <div
+          ref={stageRef}
+          className="flex-1 flex flex-col items-center justify-center p-4 bg-neutral-950/60 relative overflow-hidden select-none"
+        >
+          {photoNav && <PhotoNavArrows nav={photoNav} />}
+
+          {/* Canvas Container with dynamic zoom */}
+          <div
+            className="flex items-center justify-center w-full h-full transition-transform duration-100 ease-out"
+            style={{ transform: `scale(${zoomLevel / 100})` }}
+          >
+            <div className="relative inline-block max-w-full max-h-full">
+              <canvas
+                ref={canvasRef}
+                className="max-w-full max-h-full object-contain rounded shadow-2xl border border-neutral-800/80 block"
+              />
+              {cropMode && (
+                <CropOverlay
+                  rect={draftCrop}
+                  aspect={draftAspect}
+                  onChange={setDraftCrop}
+                  dragRef={cropDragRef}
                 />
-                {cropMode && (
-                  <CropOverlay
-                    rect={draftCrop}
-                    aspect={draftAspect}
-                    onChange={setDraftCrop}
-                    dragRef={cropDragRef}
-                  />
-                )}
+              )}
+            </div>
+          </div>
+
+          {/* Crop mode toolbar */}
+          {cropMode ? (
+            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 z-20">
+              <div className="flex items-center gap-1 px-2 py-1.5 bg-neutral-900/95 border border-neutral-700 rounded-full backdrop-blur-md text-xs text-neutral-300 shadow-xl">
+                {CROP_ASPECT_OPTIONS.map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setCropAspectOption(opt.id)}
+                    className={`px-2 py-1 rounded-md font-medium transition-colors ${
+                      draftAspect === opt.id
+                        ? 'bg-cyan-500/25 text-cyan-300'
+                        : 'hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-neutral-900/95 border border-neutral-700 rounded-full backdrop-blur-md text-xs shadow-xl">
+                <button
+                  type="button"
+                  onClick={cancelCropMode}
+                  className="px-3 py-1 rounded-md text-neutral-300 hover:text-white hover:bg-white/10"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={clearCrop}
+                  className="px-3 py-1 rounded-md text-neutral-300 hover:text-white hover:bg-white/10"
+                  title="Reset to full frame"
+                >
+                  Reset
+                </button>
+                <button
+                  type="button"
+                  onClick={applyCropMode}
+                  className="px-3 py-1 rounded-md font-semibold text-neutral-950 bg-cyan-400 hover:bg-cyan-300"
+                >
+                  Apply Crop
+                </button>
               </div>
             </div>
+          ) : (
+            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2.5 py-1 bg-neutral-900/90 border border-neutral-800 rounded-full backdrop-blur-md text-xs text-neutral-300 shadow-xl">
+              <div className="flex items-center gap-0 pr-1.5 border-r border-neutral-800">
+                <button
+                  type="button"
+                  onClick={enterCropMode}
+                  className={`p-0.5 rounded-md ${
+                    !isFullFrameCrop(adjustments) ? 'text-cyan-400' : 'hover:text-white'
+                  }`}
+                  title="Crop"
+                >
+                  <Crop className="w-4.5 h-4.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (cropMode) return;
+                    updateAdj('rotation', (adjustmentsRef.current.rotation + 90) % 360);
+                  }}
+                  className="p-0.5 hover:text-white rounded-md"
+                  title="Rotate CW 90°"
+                >
+                  <RotateCw className="w-4.5 h-4.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateAdj('flipH', !adjustmentsRef.current.flipH)}
+                  className={`p-0.5 rounded-md ${adjustments.flipH ? 'text-cyan-400' : 'hover:text-white'}`}
+                  title="Flip Horizontal"
+                >
+                  <FlipHorizontal className="w-4.5 h-4.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateAdj('flipV', !adjustmentsRef.current.flipV)}
+                  className={`p-0.5 rounded-md ${adjustments.flipV ? 'text-cyan-400' : 'hover:text-white'}`}
+                  title="Flip Vertical"
+                >
+                  <FlipVertical className="w-4.5 h-4.5" />
+                </button>
+              </div>
 
-            {/* Crop mode toolbar */}
-            {cropMode ? (
-              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 z-20">
-                <div className="flex items-center gap-1 px-2 py-1.5 bg-neutral-900/95 border border-neutral-700 rounded-full backdrop-blur-md text-xs text-neutral-300 shadow-xl">
-                  {CROP_ASPECT_OPTIONS.map(opt => (
+              <div className="flex items-center gap-0.5">
+                <button aria-label="Zoom out"
+                  type="button"
+                  onClick={() => setZoomLevel(Math.max(25, zoomLevel - 25))}
+                  className="p-0.5 hover:text-white rounded-md"
+                >
+                  <ZoomOut className="w-4.5 h-4.5" />
+                </button>
+                <span className="w-9 text-center font-mono text-neutral-300 text-[11px]">{zoomLevel}%</span>
+                <button aria-label="Zoom in"
+                  type="button"
+                  onClick={() => setZoomLevel(Math.min(300, zoomLevel + 25))}
+                  className="p-0.5 hover:text-white rounded-md"
+                >
+                  <ZoomIn className="w-4.5 h-4.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setZoomLevel(100)}
+                  className="text-[11px] font-medium text-cyan-400 hover:underline px-0.5"
+                >
+                  Fit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void toggleFullscreen()}
+                  className="p-0.5 hover:text-white rounded-md"
+                  title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                  aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                >
+                  {isFullscreen ? <Minimize2 className="w-4.5 h-4.5" /> : <Maximize2 className="w-4.5 h-4.5" />}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Right Adjustments & Presets Sidebar */}
+        <div className="w-84 md:w-96 h-full min-h-0 flex flex-col border-l border-neutral-800 bg-neutral-900/95 overflow-y-auto">
+          
+          {/* Live RGB Histogram */}
+          <div className="p-4 border-b border-neutral-800 bg-neutral-950/40">
+            <div className="flex items-center justify-between text-xs text-neutral-400 mb-2">
+              <span className="font-medium uppercase tracking-wider text-[10px]">Real-Time RGB Spectrum</span>
+              <span className="text-[10px] text-neutral-500 font-mono">sRGB / Display P3</span>
+            </div>
+            <div className="h-28 w-full bg-neutral-950 rounded border border-neutral-800/80 overflow-hidden relative">
+              <canvas
+                ref={histogramCanvasRef}
+                width={280}
+                height={112}
+                className="w-full h-full object-cover"
+              />
+            </div>
+          </div>
+
+          {/* Tabs */}
+          <div className="flex border-b border-neutral-800 bg-neutral-950/20 text-xs">
+            <button
+              onClick={() => setActiveTab('adjust')}
+              className={`flex-1 py-2.5 font-medium border-b-2 transition-colors ${
+                activeTab === 'adjust'
+                  ? 'border-cyan-400 text-cyan-400 bg-neutral-850'
+                  : 'border-transparent text-neutral-400 hover:text-neutral-200'
+              }`}
+            >
+              Pro Adjust
+            </button>
+            <button
+              onClick={() => setActiveTab('presets')}
+              className={`flex-1 py-2.5 font-medium border-b-2 transition-colors ${
+                activeTab === 'presets'
+                  ? 'border-cyan-400 text-cyan-400 bg-neutral-850'
+                  : 'border-transparent text-neutral-400 hover:text-neutral-200'
+              }`}
+            >
+              LUTs & Presets
+            </button>
+            <button
+              onClick={() => setActiveTab('geometry')}
+              className={`flex-1 py-2.5 font-medium border-b-2 transition-colors ${
+                activeTab === 'geometry'
+                  ? 'border-cyan-400 text-cyan-400 bg-neutral-850'
+                  : 'border-transparent text-neutral-400 hover:text-neutral-200'
+              }`}
+            >
+              Export
+            </button>
+          </div>
+
+          {/* Tab: Pro Adjustments */}
+          {activeTab === 'adjust' && (
+            <div className="p-4 space-y-6 flex-1">
+              {/* Light & Tone Group */}
+              <div>
+                <h3 className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider mb-3">
+                  Light & Exposure
+                </h3>
+                <div className="space-y-3.5">
+                  <AdjustmentSlider
+                    label="Exposure"
+                    value={adjustments.exposure}
+                    min={-100}
+                    max={100}
+                    onChange={v => updateAdj('exposure', v, true)}
+                  />
+                  <AdjustmentSlider
+                    label="Brightness"
+                    value={adjustments.brightness}
+                    min={-100}
+                    max={100}
+                    onChange={v => updateAdj('brightness', v, true)}
+                  />
+                  <AdjustmentSlider
+                    label="Contrast"
+                    value={adjustments.contrast}
+                    min={-100}
+                    max={100}
+                    onChange={v => updateAdj('contrast', v, true)}
+                  />
+                  <AdjustmentSlider
+                    label="Highlights"
+                    value={adjustments.highlights}
+                    min={-100}
+                    max={100}
+                    onChange={v => updateAdj('highlights', v, true)}
+                  />
+                  <AdjustmentSlider
+                    label="Shadows"
+                    value={adjustments.shadows}
+                    min={-100}
+                    max={100}
+                    onChange={v => updateAdj('shadows', v, true)}
+                  />
+                </div>
+              </div>
+
+              {/* Color & Temperature Group */}
+              <div className="pt-3 border-t border-neutral-800">
+                <h3 className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider mb-3">
+                  Color & White Balance
+                </h3>
+                <div className="space-y-3.5">
+                  <AdjustmentSlider
+                    label="Temp / Warmth"
+                    value={adjustments.warmth}
+                    min={-100}
+                    max={100}
+                    onChange={v => updateAdj('warmth', v, true)}
+                  />
+                  <AdjustmentSlider
+                    label="Tint (Green / Mag)"
+                    value={adjustments.tint}
+                    min={-100}
+                    max={100}
+                    onChange={v => updateAdj('tint', v, true)}
+                  />
+                  <AdjustmentSlider
+                    label="Saturation"
+                    value={adjustments.saturation}
+                    min={-100}
+                    max={100}
+                    onChange={v => updateAdj('saturation', v, true)}
+                  />
+                  <AdjustmentSlider
+                    label="Vibrance"
+                    value={adjustments.vibrance}
+                    min={-100}
+                    max={100}
+                    onChange={v => updateAdj('vibrance', v, true)}
+                  />
+                </div>
+              </div>
+
+              {/* Optics & Effects */}
+              <div className="pt-3 border-t border-neutral-800">
+                <h3 className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider mb-3">
+                  Optics & Detail
+                </h3>
+                <div className="space-y-3.5">
+                  <AdjustmentSlider
+                    label="Clarity"
+                    value={adjustments.clarity}
+                    min={0}
+                    max={100}
+                    onChange={v => updateAdj('clarity', v, true)}
+                  />
+                  <AdjustmentSlider
+                    label="Vignette"
+                    value={adjustments.vignette}
+                    min={0}
+                    max={100}
+                    onChange={v => updateAdj('vignette', v, true)}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Tab: Presets */}
+          {activeTab === 'presets' && (
+            <div className="p-4 space-y-3 flex-1">
+              <p className="text-xs text-neutral-400 mb-2">
+                One-tap professional emulation profiles calibrated for editorial, cinema, and digital masters.
+              </p>
+              <div className="space-y-2.5">
+                {PRESETS.map(p => {
+                  const isSelected = activePreset === p.id;
+                  return (
                     <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setCropAspectOption(opt.id)}
-                      className={`px-2 py-1 rounded-md font-medium transition-colors ${
-                        draftAspect === opt.id
-                          ? 'bg-cyan-500/25 text-cyan-300'
-                          : 'hover:bg-white/10 hover:text-white'
+                      key={p.id}
+                      onClick={() => applyPreset(p)}
+                      className={`w-full text-left p-3 rounded-lg border transition-all ${
+                        isSelected
+                          ? 'bg-cyan-950/40 border-cyan-500/60 shadow-md shadow-cyan-950/50'
+                          : 'bg-neutral-850 border-neutral-800 hover:border-neutral-700'
                       }`}
                     >
-                      {opt.label}
+                      <div className="flex items-center justify-between">
+                        <span className={`text-xs font-semibold ${isSelected ? 'text-cyan-300' : 'text-neutral-200'}`}>
+                          {p.label}
+                        </span>
+                        {isSelected && <Check className="w-3.5 h-3.5 text-cyan-400" />}
+                      </div>
+                      <p className="text-[11px] text-neutral-400 mt-0.5">{p.desc}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Tab: Export Format Settings */}
+          {activeTab === 'geometry' && (
+            <div className="p-4 flex flex-col gap-5 flex-1">
+              <div>
+                <label className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider block mb-2">
+                  Export Codec & Format
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {EXPORT_FORMATS.map(fmt => (
+                    <button
+                      key={fmt.id}
+                      type="button"
+                      onClick={() => setExportFormat(fmt.id)}
+                      className={`py-2 px-2 text-xs rounded-lg border text-center transition-colors ${
+                        exportFormat === fmt.id
+                          ? 'bg-cyan-500/15 border-cyan-500/50 text-cyan-300 font-medium'
+                          : 'bg-neutral-850 border-neutral-800 text-neutral-400 hover:text-neutral-200'
+                      }`}
+                    >
+                      {fmt.label}
                     </button>
                   ))}
                 </div>
-                <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-neutral-900/95 border border-neutral-700 rounded-full backdrop-blur-md text-xs shadow-xl">
-                  <button
-                    type="button"
-                    onClick={cancelCropMode}
-                    className="px-3 py-1 rounded-md text-neutral-300 hover:text-white hover:bg-white/10"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={clearCrop}
-                    className="px-3 py-1 rounded-md text-neutral-300 hover:text-white hover:bg-white/10"
-                    title="Reset to full frame"
-                  >
-                    Reset
-                  </button>
-                  <button
-                    type="button"
-                    onClick={applyCropMode}
-                    className="px-3 py-1 rounded-md font-semibold text-neutral-950 bg-cyan-400 hover:bg-cyan-300"
-                  >
-                    Apply Crop
-                  </button>
+              </div>
+
+              {selectedExportFormat.hasQuality && (
+                <div>
+                  <div className="flex justify-between text-xs text-neutral-300 mb-1">
+                    <span>Compression Quality</span>
+                    <span className="font-mono text-cyan-400">{Math.round(exportQuality * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={1.0}
+                    step={0.02}
+                    value={exportQuality}
+                    onChange={e => setExportQuality(parseFloat(e.target.value))}
+                    className="w-full custom-range"
+                  />
+                </div>
+              )}
+
+              <div className="p-3 bg-neutral-950/60 rounded-lg border border-neutral-800 text-xs space-y-2">
+                <div className="flex justify-between text-neutral-400">
+                  <span>Source Canvas</span>
+                  <span className="font-mono text-neutral-200">
+                    {canvasRef.current ? `${canvasRef.current.width} × ${canvasRef.current.height}` : 'Native'}
+                  </span>
+                </div>
+                <div className="flex justify-between text-neutral-400">
+                  <span>Color Space</span>
+                  <span className="text-neutral-200">Display P3 / Rec.709</span>
+                </div>
+                <div className="flex justify-between text-neutral-400">
+                  <span>Target Storage</span>
+                  <span className="text-cyan-400 font-medium">Original Cloud Provider</span>
                 </div>
               </div>
-            ) : (
-              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2.5 py-1 bg-neutral-900/90 border border-neutral-800 rounded-full backdrop-blur-md text-xs text-neutral-300 shadow-xl">
-                <div className="flex items-center gap-0 pr-1.5 border-r border-neutral-800">
-                  <button
-                    type="button"
-                    onClick={enterCropMode}
-                    className={`p-0.5 rounded-md ${
-                      !isFullFrameCrop(adjustments) ? 'text-cyan-400' : 'hover:text-white'
-                    }`}
-                    title="Crop"
-                  >
-                    <Crop className="w-4.5 h-4.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (cropMode) return;
-                      updateAdj('rotation', (adjustmentsRef.current.rotation + 90) % 360);
-                    }}
-                    className="p-0.5 hover:text-white rounded-md"
-                    title="Rotate CW 90°"
-                  >
-                    <RotateCw className="w-4.5 h-4.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => updateAdj('flipH', !adjustmentsRef.current.flipH)}
-                    className={`p-0.5 rounded-md ${adjustments.flipH ? 'text-cyan-400' : 'hover:text-white'}`}
-                    title="Flip Horizontal"
-                  >
-                    <FlipHorizontal className="w-4.5 h-4.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => updateAdj('flipV', !adjustmentsRef.current.flipV)}
-                    className={`p-0.5 rounded-md ${adjustments.flipV ? 'text-cyan-400' : 'hover:text-white'}`}
-                    title="Flip Vertical"
-                  >
-                    <FlipVertical className="w-4.5 h-4.5" />
-                  </button>
-                </div>
 
-                <div className="flex items-center gap-0.5">
-                  <button aria-label="Zoom out"
-                    type="button"
-                    onClick={() => setZoomLevel(Math.max(25, zoomLevel - 25))}
-                    className="p-0.5 hover:text-white rounded-md"
-                  >
-                    <ZoomOut className="w-4.5 h-4.5" />
-                  </button>
-                  <span className="w-9 text-center font-mono text-neutral-300 text-[11px]">{zoomLevel}%</span>
-                  <button aria-label="Zoom in"
-                    type="button"
-                    onClick={() => setZoomLevel(Math.min(300, zoomLevel + 25))}
-                    className="p-0.5 hover:text-white rounded-md"
-                  >
-                    <ZoomIn className="w-4.5 h-4.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setZoomLevel(100)}
-                    className="text-[11px] font-medium text-cyan-400 hover:underline px-0.5"
-                  >
-                    Fit
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void toggleFullscreen()}
-                    className="p-0.5 hover:text-white rounded-md"
-                    title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-                    aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-                  >
-                    {isFullscreen ? <Minimize2 className="w-4.5 h-4.5" /> : <Maximize2 className="w-4.5 h-4.5" />}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Right Adjustments & Presets Sidebar */}
-          <div className="w-84 md:w-96 h-full min-h-0 flex flex-col border-l border-neutral-800 bg-neutral-900/95 overflow-y-auto">
-            
-            {/* Live RGB Histogram */}
-            <div className="p-4 border-b border-neutral-800 bg-neutral-950/40">
-              <div className="flex items-center justify-between text-xs text-neutral-400 mb-2">
-                <span className="font-medium uppercase tracking-wider text-[10px]">Real-Time RGB Spectrum</span>
-                <span className="text-[10px] text-neutral-500 font-mono">sRGB / Display P3</span>
-              </div>
-              <div className="h-28 w-full bg-neutral-950 rounded border border-neutral-800/80 overflow-hidden relative">
-                <canvas
-                  ref={histogramCanvasRef}
-                  width={280}
-                  height={112}
-                  className="w-full h-full object-cover"
-                />
-              </div>
-            </div>
-
-            {/* Tabs */}
-            <div className="flex border-b border-neutral-800 bg-neutral-950/20 text-xs">
               <button
-                onClick={() => setActiveTab('adjust')}
-                className={`flex-1 py-2.5 font-medium border-b-2 transition-colors ${
-                  activeTab === 'adjust'
-                    ? 'border-cyan-400 text-cyan-400 bg-neutral-850'
-                    : 'border-transparent text-neutral-400 hover:text-neutral-200'
-                }`}
+                type="button"
+                onClick={handleExportDownload}
+                className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-neutral-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg transition-colors shadow-lg shadow-cyan-500/20"
               >
-                Pro Adjust
-              </button>
-              <button
-                onClick={() => setActiveTab('presets')}
-                className={`flex-1 py-2.5 font-medium border-b-2 transition-colors ${
-                  activeTab === 'presets'
-                    ? 'border-cyan-400 text-cyan-400 bg-neutral-850'
-                    : 'border-transparent text-neutral-400 hover:text-neutral-200'
-                }`}
-              >
-                LUTs & Presets
-              </button>
-              <button
-                onClick={() => setActiveTab('geometry')}
-                className={`flex-1 py-2.5 font-medium border-b-2 transition-colors ${
-                  activeTab === 'geometry'
-                    ? 'border-cyan-400 text-cyan-400 bg-neutral-850'
-                    : 'border-transparent text-neutral-400 hover:text-neutral-200'
-                }`}
-              >
-                Export
+                <Download className="w-3.5 h-3.5" />
+                <span>Export</span>
               </button>
             </div>
-
-            {/* Tab: Pro Adjustments */}
-            {activeTab === 'adjust' && (
-              <div className="p-4 space-y-6 flex-1">
-                {/* Light & Tone Group */}
-                <div>
-                  <h3 className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider mb-3">
-                    Light & Exposure
-                  </h3>
-                  <div className="space-y-3.5">
-                    <AdjustmentSlider
-                      label="Exposure"
-                      value={adjustments.exposure}
-                      min={-100}
-                      max={100}
-                      onChange={v => updateAdj('exposure', v, true)}
-                    />
-                    <AdjustmentSlider
-                      label="Brightness"
-                      value={adjustments.brightness}
-                      min={-100}
-                      max={100}
-                      onChange={v => updateAdj('brightness', v, true)}
-                    />
-                    <AdjustmentSlider
-                      label="Contrast"
-                      value={adjustments.contrast}
-                      min={-100}
-                      max={100}
-                      onChange={v => updateAdj('contrast', v, true)}
-                    />
-                    <AdjustmentSlider
-                      label="Highlights"
-                      value={adjustments.highlights}
-                      min={-100}
-                      max={100}
-                      onChange={v => updateAdj('highlights', v, true)}
-                    />
-                    <AdjustmentSlider
-                      label="Shadows"
-                      value={adjustments.shadows}
-                      min={-100}
-                      max={100}
-                      onChange={v => updateAdj('shadows', v, true)}
-                    />
-                  </div>
-                </div>
-
-                {/* Color & Temperature Group */}
-                <div className="pt-3 border-t border-neutral-800">
-                  <h3 className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider mb-3">
-                    Color & White Balance
-                  </h3>
-                  <div className="space-y-3.5">
-                    <AdjustmentSlider
-                      label="Temp / Warmth"
-                      value={adjustments.warmth}
-                      min={-100}
-                      max={100}
-                      onChange={v => updateAdj('warmth', v, true)}
-                    />
-                    <AdjustmentSlider
-                      label="Tint (Green / Mag)"
-                      value={adjustments.tint}
-                      min={-100}
-                      max={100}
-                      onChange={v => updateAdj('tint', v, true)}
-                    />
-                    <AdjustmentSlider
-                      label="Saturation"
-                      value={adjustments.saturation}
-                      min={-100}
-                      max={100}
-                      onChange={v => updateAdj('saturation', v, true)}
-                    />
-                    <AdjustmentSlider
-                      label="Vibrance"
-                      value={adjustments.vibrance}
-                      min={-100}
-                      max={100}
-                      onChange={v => updateAdj('vibrance', v, true)}
-                    />
-                  </div>
-                </div>
-
-                {/* Optics & Effects */}
-                <div className="pt-3 border-t border-neutral-800">
-                  <h3 className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider mb-3">
-                    Optics & Detail
-                  </h3>
-                  <div className="space-y-3.5">
-                    <AdjustmentSlider
-                      label="Clarity"
-                      value={adjustments.clarity}
-                      min={0}
-                      max={100}
-                      onChange={v => updateAdj('clarity', v, true)}
-                    />
-                    <AdjustmentSlider
-                      label="Vignette"
-                      value={adjustments.vignette}
-                      min={0}
-                      max={100}
-                      onChange={v => updateAdj('vignette', v, true)}
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Tab: Presets */}
-            {activeTab === 'presets' && (
-              <div className="p-4 space-y-3 flex-1">
-                <p className="text-xs text-neutral-400 mb-2">
-                  One-tap professional emulation profiles calibrated for editorial, cinema, and digital masters.
-                </p>
-                <div className="space-y-2.5">
-                  {PRESETS.map(p => {
-                    const isSelected = activePreset === p.id;
-                    return (
-                      <button
-                        key={p.id}
-                        onClick={() => applyPreset(p)}
-                        className={`w-full text-left p-3 rounded-lg border transition-all ${
-                          isSelected
-                            ? 'bg-cyan-950/40 border-cyan-500/60 shadow-md shadow-cyan-950/50'
-                            : 'bg-neutral-850 border-neutral-800 hover:border-neutral-700'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className={`text-xs font-semibold ${isSelected ? 'text-cyan-300' : 'text-neutral-200'}`}>
-                            {p.label}
-                          </span>
-                          {isSelected && <Check className="w-3.5 h-3.5 text-cyan-400" />}
-                        </div>
-                        <p className="text-[11px] text-neutral-400 mt-0.5">{p.desc}</p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Tab: Export Format Settings */}
-            {activeTab === 'geometry' && (
-              <div className="p-4 flex flex-col gap-5 flex-1">
-                <div>
-                  <label className="text-[11px] font-semibold text-neutral-400 uppercase tracking-wider block mb-2">
-                    Export Codec & Format
-                  </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    {EXPORT_FORMATS.map(fmt => (
-                      <button
-                        key={fmt.id}
-                        type="button"
-                        onClick={() => setExportFormat(fmt.id)}
-                        className={`py-2 px-2 text-xs rounded-lg border text-center transition-colors ${
-                          exportFormat === fmt.id
-                            ? 'bg-cyan-500/15 border-cyan-500/50 text-cyan-300 font-medium'
-                            : 'bg-neutral-850 border-neutral-800 text-neutral-400 hover:text-neutral-200'
-                        }`}
-                      >
-                        {fmt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {selectedExportFormat.hasQuality && (
-                  <div>
-                    <div className="flex justify-between text-xs text-neutral-300 mb-1">
-                      <span>Compression Quality</span>
-                      <span className="font-mono text-cyan-400">{Math.round(exportQuality * 100)}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0.5}
-                      max={1.0}
-                      step={0.02}
-                      value={exportQuality}
-                      onChange={e => setExportQuality(parseFloat(e.target.value))}
-                      className="w-full custom-range"
-                    />
-                  </div>
-                )}
-
-                <div className="p-3 bg-neutral-950/60 rounded-lg border border-neutral-800 text-xs space-y-2">
-                  <div className="flex justify-between text-neutral-400">
-                    <span>Source Canvas</span>
-                    <span className="font-mono text-neutral-200">
-                      {canvasRef.current ? `${canvasRef.current.width} × ${canvasRef.current.height}` : 'Native'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-neutral-400">
-                    <span>Color Space</span>
-                    <span className="text-neutral-200">Display P3 / Rec.709</span>
-                  </div>
-                  <div className="flex justify-between text-neutral-400">
-                    <span>Target Storage</span>
-                    <span className="text-cyan-400 font-medium">Original Cloud Provider</span>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleExportDownload}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-neutral-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg transition-colors shadow-lg shadow-cyan-500/20"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Export</span>
-                </button>
-              </div>
-            )}
-          </div>
+          )}
         </div>
-
       </div>
     </div>
   );
