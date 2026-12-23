@@ -46,7 +46,7 @@ x25519-dalek = { version = "2", features = ["static_secrets"] }
 hkdf = "0.13"
 snow = "0.9"
 zeroize = { version = "1", features = ["zeroize_derive"] }
-parking_lot = "0.12"
+parking_lot = "0.13"
 portable-pty = "0.9"
 tauri-plugin-updater = "2.13.2"
 tauri-plugin-process = "2.4.0"
