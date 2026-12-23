@@ -22,7 +22,7 @@ trash = "5"
 
 # Cryptography (AES-256-GCM & PBKDF2 & SHA-256)
 aes-gcm = "0.10"
-aes = "0.8"
+aes = "0.9"
 num-bigint = "0.4"
 pbkdf2 = "0.13"
 sha2 = "0.11"
